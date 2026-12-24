@@ -1,13 +1,30 @@
 import 'dart:convert';
+import 'dart:io';
 import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
+import 'package:http/io_client.dart';
 import 'package:intl/intl.dart' as intl;
 import 'package:shared_preferences/shared_preferences.dart';
 
-const String apiBase = 'https://' 'football.shamsy1.workers.dev';
+const String workerHost = 'football.shamsy1.workers.dev';
+const String cfDirectIp = '104.21.32.1';
+const String apiBase = 'https://$cfDirectIp';
 const String gHost = 'generativelanguage.' 'googleapis.com';
 const String geminiBase = 'https://$gHost/v1beta/models/gemini-2.5-flash:generateContent';
+
+Future<http.Response> cfGet(String path, String apiKey) async {
+  final io = HttpClient()..badCertificateCallback = (_, __, ___) => true;
+  final client = IOClient(io);
+  try {
+    return await client.get(
+      Uri.parse('$apiBase$path'),
+      headers: {'Host': workerHost, 'x-apisports-key': apiKey},
+    );
+  } finally {
+    client.close();
+  }
+}
 
 void main() => runApp(const ProFootballApp());
 
@@ -66,7 +83,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
     try {
       final today = intl.DateFormat('yyyy-MM-dd').format(DateTime.now());
-      final response = await http.get(Uri.parse('$apiBase/fixtures?date=$today'), headers: {'x-apisports-key': footballApiKey});
+      final response = await cfGet('/fixtures?date=$today', footballApiKey);
 
       if (response.statusCode == 200) {
         final data = json.decode(response.body);
@@ -209,7 +226,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     if (key.isEmpty) return;
     setState(() { testingFootball = true; footballStatus = 'جاري الفحص...'; footballColor = Colors.amber; });
     try {
-      final res = await http.get(Uri.parse('$apiBase/status'), headers: {'x-apisports-key': key});
+      final res = await cfGet('/status', key);
       final body = json.decode(res.body);
       if (res.statusCode == 200 && body['response']?['requests'] != null) {
         final req = body['response']['requests'];
@@ -270,7 +287,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 }
-
 class MatchAnalysisScreen extends StatefulWidget {
   final dynamic match;
   final String footballApiKey, geminiApiKey;
@@ -303,10 +319,10 @@ class _MatchAnalysisScreenState extends State<MatchAnalysisScreen> {
     final awayId = widget.match['teams']['away']['id'].toString();
 
     try {
-      final injRes = await http.get(Uri.parse('$apiBase/injuries?fixture=$fixtureId'), headers: {'x-apisports-key': widget.footballApiKey});
+      final injRes = await cfGet('/injuries?fixture=$fixtureId', widget.footballApiKey);
       if (injRes.statusCode == 200) injuries = json.decode(injRes.body)['response'] ?? [];
 
-      final predRes = await http.get(Uri.parse('$apiBase/predictions?fixture=$fixtureId'), headers: {'x-apisports-key': widget.footballApiKey});
+      final predRes = await cfGet('/predictions?fixture=$fixtureId', widget.footballApiKey);
       if (predRes.statusCode == 200) {
         final predData = json.decode(predRes.body)['response'];
         if (predData != null && predData.isNotEmpty) {
