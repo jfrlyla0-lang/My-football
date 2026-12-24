@@ -1,29 +1,19 @@
 import 'dart:convert';
-import 'dart:io';
 import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
-import 'package:http/io_client.dart';
 import 'package:intl/intl.dart' as intl;
 import 'package:shared_preferences/shared_preferences.dart';
 
-const String workerHost = 'football.shamsy1.workers.dev';
-const String cfDirectIp = '104.21.32.1';
-const String apiBase = 'https://$cfDirectIp';
+const String apiBase = 'https://' 'football.shamsy1.workers.dev';
 const String gHost = 'generativelanguage.' 'googleapis.com';
 const String geminiBase = 'https://$gHost/v1beta/models/gemini-2.5-flash:generateContent';
 
 Future<http.Response> cfGet(String path, String apiKey) async {
-  final io = HttpClient()..badCertificateCallback = (_, __, ___) => true;
-  final client = IOClient(io);
-  try {
-    return await client.get(
-      Uri.parse('$apiBase$path'),
-      headers: {'Host': workerHost, 'x-apisports-key': apiKey},
-    );
-  } finally {
-    client.close();
-  }
+  return await http.get(
+    Uri.parse('$apiBase$path'),
+    headers: {'x-apisports-key': apiKey},
+  );
 }
 
 void main() => runApp(const ProFootballApp());
@@ -287,6 +277,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 }
+
 class MatchAnalysisScreen extends StatefulWidget {
   final dynamic match;
   final String footballApiKey, geminiApiKey;
