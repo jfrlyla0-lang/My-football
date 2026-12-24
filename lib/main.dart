@@ -6,8 +6,7 @@ import 'package:intl/intl.dart' as intl;
 import 'package:shared_preferences/shared_preferences.dart';
 
 const String apiBase = 'https://' 'football.shamsy1.workers.dev';
-const String gHost = 'generativelanguage.' 'googleapis.com';
-const String geminiBase = 'https://$gHost/v1beta/models/gemini-2.5-flash:generateContent';
+const String geminiBase = 'https://' 'football.shamsy1.workers.dev/ai';
 
 Future<http.Response> cfGet(String path, String apiKey) async {
   return await http.get(
