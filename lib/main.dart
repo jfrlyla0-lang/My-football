@@ -42,8 +42,9 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   String footballApiKey = '', geminiApiKey = '', errorMessage = '';
-  List<dynamic> matches = [], savedHistory = [];
+  List<dynamic> allMatches = [], savedHistory = [];
   bool isLoading = false;
+  int selectedTab = 0; // 0: اليوم, 1: غداً, 2: بعد غد, 3: المنتهية
   Map<String, double> teamAdjustments = {};
 
   @override
@@ -65,7 +66,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> fetchTodayMatches() async {
     if (footballApiKey.isEmpty) {
-      setState(() => errorMessage = 'يرجى إدخال مفتاح API-Football من الإعدادات أولاً.');
+      setState(() => errorMessage = 'يرجى إدخال مفتاح المباريات من الإعدادات أولاً.');
       return;
     }
     setState(() { isLoading = true; errorMessage = ''; });
@@ -76,13 +77,9 @@ class _HomeScreenState extends State<HomeScreen> {
 
       if (response.statusCode == 200) {
         final data = json.decode(response.body);
-        if (data['errors'] != null && data['errors'].isNotEmpty) {
-          setState(() { errorMessage = 'خطأ من المزود: ${data['errors']}'; isLoading = false; });
-          return;
-        }
-        final fetched = data['response'] as List<dynamic>;
+        final fetched = (data['response'] ?? []) as List<dynamic>;
         await _selfLearn(fetched);
-        setState(() { matches = fetched; isLoading = false; });
+        setState(() { allMatches = fetched; isLoading = false; });
       } else {
         setState(() { errorMessage = 'فشل الاتصال (${response.statusCode})'; isLoading = false; });
       }
@@ -117,22 +114,70 @@ class _HomeScreenState extends State<HomeScreen> {
       await prefs.setString('saved_history', json.encode(savedHistory));
     }
   }
-  String _countdown(String dateStr, String status) {
-    if (status == 'FT') return 'انتهت المباراة';
-    if (['1H', '2H', 'HT', 'ET', 'P'].contains(status)) return 'مباشر الآن 🔴';
+  List<dynamic> get _filteredMatches {
+    final now = DateTime.now();
+    final todayDate = DateTime(now.year, now.month, now.day);
+    final tomorrowDate = todayDate.add(const Duration(days: 1));
+    final afterTomorrowDate = todayDate.add(const Duration(days: 2));
+
+    return allMatches.where((m) {
+      final status = m['fixture']['status']['short'];
+      if (selectedTab == 3) return status == 'FT';
+
+      if (status == 'FT') return false;
+      final mTime = DateTime.parse(m['fixture']['date']).toLocal();
+      final mDate = DateTime(mTime.year, mTime.month, mTime.day);
+
+      if (selectedTab == 0) return mDate == todayDate;
+      if (selectedTab == 1) return mDate == tomorrowDate;
+      if (selectedTab == 2) return mDate == afterTomorrowDate;
+      return false;
+    }).toList();
+  }
+
+  String _countdown(String dateStr, String status, dynamic goals) {
+    if (status == 'FT') return 'انتهت: ${goals['home']} - ${goals['away']}';
+    if (['1H', '2H', 'HT', 'ET', 'P'].contains(status)) return 'مباشر: ${goals['home']} - ${goals['away']} 🔴';
     final diff = DateTime.parse(dateStr).toLocal().difference(DateTime.now());
     if (diff.isNegative) return 'جارية أو بدأت للتو';
-    return 'متبقي: ${diff.inHours} ساعة و ${diff.inMinutes % 60} دقيقة';
+    return 'متبقي: ${diff.inHours} س و ${diff.inMinutes % 60} د';
+  }
+
+  Widget _tabButton(String label, int index) {
+    final isSelected = selectedTab == index;
+    return Expanded(
+      child: GestureDetector(
+        onTap: () => setState(() => selectedTab = index),
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 10),
+          margin: const EdgeInsets.symmetric(horizontal: 3),
+          decoration: BoxDecoration(
+            color: isSelected ? const Color(0xFF10B981) : const Color(0xFF1E293B),
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: Text(
+            label,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontWeight: FontWeight.bold,
+              fontSize: 13,
+              color: isSelected ? Colors.black : Colors.white,
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
+    final displayed = _filteredMatches;
     return Scaffold(
       appBar: AppBar(
         title: const Text('محلل المباريات الذكي ⚽'),
         backgroundColor: const Color(0xFF1E293B),
         actions: [
-          IconButton(icon: const Icon(Icons.history), onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => Directionality(textDirection: TextDirection.rtl, child: HistoryScreen(history: savedHistory, adjustmentsCount: teamAdjustments.length))))),
+          IconButton(icon: const Icon(Icons.bar_chart), tooltip: 'جدول التقييم', onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => Directionality(textDirection: TextDirection.rtl, child: HistoryScreen(history: savedHistory, adjustmentsCount: teamAdjustments.length))))),
           IconButton(icon: const Icon(Icons.refresh), onPressed: fetchTodayMatches),
           IconButton(icon: const Icon(Icons.settings), onPressed: () async {
             await Navigator.push(context, MaterialPageRoute(builder: (_) => const Directionality(textDirection: TextDirection.rtl, child: SettingsScreen())));
@@ -140,46 +185,62 @@ class _HomeScreenState extends State<HomeScreen> {
           }),
         ],
       ),
-      body: isLoading
-          ? const Center(child: CircularProgressIndicator(color: Color(0xFF10B981)))
-          : errorMessage.isNotEmpty
-              ? Center(child: Padding(padding: const EdgeInsets.all(20), child: Text(errorMessage, textAlign: TextAlign.center)))
-              : matches.isEmpty
-                  ? const Center(child: Text('لا توجد مباريات حالياً. اضغط تحديث أو تحقق من الإعدادات.'))
-                  : ListView.builder(
-                      padding: const EdgeInsets.all(10),
-                      itemCount: matches.length,
-                      itemBuilder: (context, index) {
-                        final m = matches[index];
-                        final dateStr = m['fixture']['date'];
-                        final localTime = intl.DateFormat('hh:mm a').format(DateTime.parse(dateStr).toLocal());
-                        return Card(
-                          margin: const EdgeInsets.symmetric(vertical: 6),
-                          child: ListTile(
-                            title: Text('${m['teams']['home']['name']} 🆚 ${m['teams']['away']['name']}', style: const TextStyle(fontWeight: FontWeight.bold)),
-                            subtitle: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text('🏆 ${m['league']['name']}', style: const TextStyle(color: Colors.grey, fontSize: 12)),
-                                Row(
-                                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                  children: [
-                                    Text('🕒 $localTime', style: const TextStyle(color: Color(0xFF3B82F6))),
-                                    Text(_countdown(dateStr, m['fixture']['status']['short']), style: const TextStyle(color: Color(0xFF10B981), fontWeight: FontWeight.bold)),
-                                  ],
+      body: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(8, 10, 8, 6),
+            child: Row(
+              children: [
+                _tabButton('اليوم', 0),
+                _tabButton('غداً', 1),
+                _tabButton('بعد غد', 2),
+                _tabButton('المنتهية', 3),
+              ],
+            ),
+          ),
+          Expanded(
+            child: isLoading
+                ? const Center(child: CircularProgressIndicator(color: Color(0xFF10B981)))
+                : errorMessage.isNotEmpty
+                    ? Center(child: Padding(padding: const EdgeInsets.all(20), child: Text(errorMessage, textAlign: TextAlign.center)))
+                    : displayed.isEmpty
+                        ? const Center(child: Text('لا توجد مباريات في هذا القسم حالياً.'))
+                        : ListView.builder(
+                            padding: const EdgeInsets.all(10),
+                            itemCount: displayed.length,
+                            itemBuilder: (context, index) {
+                              final m = displayed[index];
+                              final dateStr = m['fixture']['date'];
+                              final localTime = intl.DateFormat('hh:mm a').format(DateTime.parse(dateStr).toLocal());
+                              return Card(
+                                margin: const EdgeInsets.symmetric(vertical: 6),
+                                child: ListTile(
+                                  title: Text('${m['teams']['home']['name']} 🆚 ${m['teams']['away']['name']}', style: const TextStyle(fontWeight: FontWeight.bold)),
+                                  subtitle: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text('🏆 ${m['league']['name']}', style: const TextStyle(color: Colors.grey, fontSize: 12)),
+                                      Row(
+                                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                        children: [
+                                          Text('🕒 $localTime', style: const TextStyle(color: Color(0xFF3B82F6))),
+                                          Text(_countdown(dateStr, m['fixture']['status']['short'], m['goals']), style: const TextStyle(color: Color(0xFF10B981), fontWeight: FontWeight.bold)),
+                                        ],
+                                      ),
+                                    ],
+                                  ),
+                                  trailing: const Icon(Icons.analytics_outlined, color: Color(0xFF10B981)),
+                                  onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => Directionality(textDirection: TextDirection.rtl, child: MatchAnalysisScreen(match: m, footballApiKey: footballApiKey, geminiApiKey: geminiApiKey, teamAdjustments: teamAdjustments)))).then((_) => _loadLocalData()),
                                 ),
-                              ],
-                            ),
-                            trailing: const Icon(Icons.analytics_outlined, color: Color(0xFF10B981)),
-                            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => Directionality(textDirection: TextDirection.rtl, child: MatchAnalysisScreen(match: m, footballApiKey: footballApiKey, geminiApiKey: geminiApiKey, teamAdjustments: teamAdjustments)))).then((_) => _loadLocalData()),
+                              );
+                            },
                           ),
-                        );
-                      },
-                    ),
+          ),
+        ],
+      ),
     );
   }
 }
-
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
   @override
@@ -302,7 +363,6 @@ class _MatchAnalysisScreenState extends State<MatchAnalysisScreen> {
 
   int _factorial(int n) => n <= 1 ? 1 : n * _factorial(n - 1);
   double _poisson(int k, double lambda) => (pow(lambda, k) * exp(-lambda)) / _factorial(k);
-
   Future<void> _analyzeMatch() async {
     final fixtureId = widget.match['fixture']['id'];
     final homeId = widget.match['teams']['home']['id'].toString();
@@ -369,14 +429,13 @@ class _MatchAnalysisScreenState extends State<MatchAnalysisScreen> {
       if (res.statusCode == 200) {
         setState(() => aiPunditAnalysis = json.decode(res.body)['candidates'][0]['content']['parts'][0]['text']);
       } else {
-        setState(() => aiPunditAnalysis = 'تعذر جلب تحليل المحلل، تأكد من المفتاح أو الـ VPN.');
+        setState(() => aiPunditAnalysis = 'تعذر جلب تحليل المحلل، تأكد من المفتاح.');
       }
     } catch (_) {
       setState(() => aiPunditAnalysis = 'خطأ في الاتصال بالمحلل الذكي.');
     }
     setState(() => loadingAi = false);
   }
-
   @override
   Widget build(BuildContext context) {
     final home = widget.match['teams']['home']['name'], away = widget.match['teams']['away']['name'];
@@ -424,24 +483,89 @@ class HistoryScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final completed = history.where((h) => h['learned'] == true).toList();
+    int correctWinners = 0;
+
+    for (var item in completed) {
+      final pH = (item['predHome'] as num).round();
+      final pA = (item['predAway'] as num).round();
+      final parts = item['actual'].toString().split(' - ');
+      if (parts.length == 2) {
+        final aH = int.tryParse(parts[0]) ?? 0;
+        final aA = int.tryParse(parts[1]) ?? 0;
+        if ((pH > pA && aH > aA) || (pH < pA && aH < aA) || (pH == pA && aH == aA)) {
+          correctWinners++;
+        }
+      }
+    }
+
+    final accuracy = completed.isEmpty ? 0.0 : (correctWinners / completed.length) * 100;
+
     return Scaffold(
-      appBar: AppBar(title: const Text('ذاكرة التعلم الذاتي 🧠')),
+      appBar: AppBar(title: const Text('تقييم التوقعات والتعلم الذاتي 🧠')),
       body: Column(
         children: [
-          Container(width: double.infinity, padding: const EdgeInsets.all(14), color: const Color(0xFF1E293B), child: Text('الفرق التي تم تحديث قوتها تلقائياً: $adjustmentsCount فريق', style: const TextStyle(color: Color(0xFF10B981), fontWeight: FontWeight.bold))),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(14),
+            color: const Color(0xFF1E293B),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceAround,
+              children: [
+                Column(children: [
+                  Text('${accuracy.toStringAsFixed(1)}%', style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: Color(0xFF10B981))),
+                  const Text('دقة التوقعات', style: TextStyle(fontSize: 12, color: Colors.grey)),
+                ]),
+                Column(children: [
+                  Text('$correctWinners / ${completed.length}', style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: Colors.amber)),
+                  const Text('توقعات صائبة', style: TextStyle(fontSize: 12, color: Colors.grey)),
+                ]),
+                Column(children: [
+                  Text('$adjustmentsCount', style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: Color(0xFF3B82F6))),
+                  const Text('فرق مُحدّثة', style: TextStyle(fontSize: 12, color: Colors.grey)),
+                ]),
+              ],
+            ),
+          ),
           Expanded(
             child: history.isEmpty
-                ? const Center(child: Text('لا توجد مباريات محفوظة بعد.'))
-                : ListView.builder(
-                    itemCount: history.length,
-                    itemBuilder: (_, i) {
-                      final item = history[history.length - 1 - i];
-                      return ListTile(
-                        title: Text(item['match']),
-                        subtitle: Text('التوقع: ${item['predHome'].toStringAsFixed(1)} - ${item['predAway'].toStringAsFixed(1)} | الفعلي: ${item['actual']}'),
-                        trailing: Icon(item['learned'] == true ? Icons.check_circle : Icons.hourglass_bottom, color: item['learned'] == true ? const Color(0xFF10B981) : Colors.amber),
-                      );
-                    },
+                ? const Center(child: Text('لا توجد توقعات محفوظة بعد. افتح أي مباراة لتسجيلها!'))
+                : SingleChildScrollView(
+                    scrollDirection: Axis.vertical,
+                    child: DataTable(
+                      columnSpacing: 14,
+                      headingRowColor: WidgetStateProperty.all(const Color(0xFF1E293B)),
+                      columns: const [
+                        DataColumn(label: Text('المباراة', style: TextStyle(fontWeight: FontWeight.bold))),
+                        DataColumn(label: Text('التوقع', style: TextStyle(fontWeight: FontWeight.bold))),
+                        DataColumn(label: Text('النتيجة', style: TextStyle(fontWeight: FontWeight.bold))),
+                        DataColumn(label: Text('التقييم', style: TextStyle(fontWeight: FontWeight.bold))),
+                      ],
+                      rows: history.reversed.map((item) {
+                        final pH = (item['predHome'] as num).round();
+                        final pA = (item['predAway'] as num).round();
+                        final isDone = item['learned'] == true;
+                        bool isHit = false;
+                        if (isDone) {
+                          final parts = item['actual'].toString().split(' - ');
+                          if (parts.length == 2) {
+                            final aH = int.tryParse(parts[0]) ?? 0;
+                            final aA = int.tryParse(parts[1]) ?? 0;
+                            isHit = (pH > pA && aH > aA) || (pH < pA && aH < aA) || (pH == pA && aH == aA);
+                          }
+                        }
+                        return DataRow(cells: [
+                          DataCell(SizedBox(width: 110, child: Text(item['match'], overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12)))),
+                          DataCell(Text('$pH - $pA', style: const TextStyle(color: Color(0xFF3B82F6), fontWeight: FontWeight.bold))),
+                          DataCell(Text('${item['actual']}', style: const TextStyle(fontWeight: FontWeight.bold))),
+                          DataCell(Icon(
+                            !isDone ? Icons.hourglass_bottom : (isHit ? Icons.check_circle : Icons.cancel),
+                            color: !isDone ? Colors.amber : (isHit ? const Color(0xFF10B981) : Colors.redAccent),
+                            size: 20,
+                          )),
+                        ]);
+                      }).toList(),
+                    ),
                   ),
           ),
         ],
