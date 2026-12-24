@@ -5,6 +5,8 @@ import 'package:http/http.dart' as http;
 import 'package:intl/intl.dart' as intl;
 import 'package:shared_preferences/shared_preferences.dart';
 
+const String apiBase = 'https://' + 'v3.football.api-sports.io';
+
 void main() => runApp(const ProFootballApp());
 
 class ProFootballApp extends StatelessWidget {
@@ -20,10 +22,7 @@ class ProFootballApp extends StatelessWidget {
         primaryColor: const Color(0xFF10B981),
         cardColor: const Color(0xFF1E293B),
       ),
-      home: const Directionality(
-        textDirection: TextDirection.rtl,
-        child: HomeScreen(),
-      ),
+      home: const Directionality(textDirection: TextDirection.rtl, child: HomeScreen()),
     );
   }
 }
@@ -35,13 +34,10 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
-  String footballApiKey = '';
-  String geminiApiKey = '';
-  List<dynamic> matches = [];
+  String footballApiKey = '', geminiApiKey = '', errorMessage = '';
+  List<dynamic> matches = [], savedHistory = [];
   bool isLoading = false;
-  String errorMessage = '';
   Map<String, double> teamAdjustments = {};
-  List<dynamic> savedHistory = [];
 
   @override
   void initState() {
@@ -59,6 +55,7 @@ class _HomeScreenState extends State<HomeScreen> {
     });
     if (footballApiKey.isNotEmpty) fetchTodayMatches();
   }
+
   Future<void> fetchTodayMatches() async {
     if (footballApiKey.isEmpty) {
       setState(() => errorMessage = 'يرجى إدخال مفتاح API المباريات من الإعدادات أولاً.');
@@ -68,8 +65,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
     try {
       final today = intl.DateFormat('yyyy-MM-dd').format(DateTime.now());
-      final url = Uri.parse('https://api-sports.io');
-      final response = await http.get(url, headers: {'x-apisports-key': footballApiKey});
+      final response = await http.get(Uri.parse('$apiBase/fixtures?date=$today'), headers: {'x-apisports-key': footballApiKey});
 
       if (response.statusCode == 200) {
         final data = json.decode(response.body);
@@ -78,7 +74,7 @@ class _HomeScreenState extends State<HomeScreen> {
           return;
         }
         final fetched = data['response'] as List<dynamic>;
-        await _selfLearnFromFinishedMatches(fetched);
+        await _selfLearn(fetched);
         setState(() { matches = fetched; isLoading = false; });
       } else {
         setState(() { errorMessage = 'فشل الاتصال (${response.statusCode})'; isLoading = false; });
@@ -88,23 +84,23 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  Future<void> _selfLearnFromFinishedMatches(List<dynamic> fetchedMatches) async {
+  Future<void> _selfLearn(List<dynamic> fetchedMatches) async {
     final prefs = await SharedPreferences.getInstance();
     bool updated = false;
     for (var m in fetchedMatches) {
       if (m['fixture']['status']['short'] == 'FT') {
-        final actualHome = (m['goals']['home'] ?? 0).toDouble();
-        final actualAway = (m['goals']['away'] ?? 0).toDouble();
+        final actualH = (m['goals']['home'] ?? 0).toDouble();
+        final actualA = (m['goals']['away'] ?? 0).toDouble();
         final homeId = m['teams']['home']['id'].toString();
         final awayId = m['teams']['away']['id'].toString();
         final id = m['fixture']['id'].toString();
 
         final idx = savedHistory.indexWhere((h) => h['id'] == id && h['learned'] == false);
         if (idx != -1) {
-          teamAdjustments[homeId] = ((teamAdjustments[homeId] ?? 1.0) + ((actualHome - savedHistory[idx]['predHome']) * 0.05)).clamp(0.6, 1.5);
-          teamAdjustments[awayId] = ((teamAdjustments[awayId] ?? 1.0) + ((actualAway - savedHistory[idx]['predAway']) * 0.05)).clamp(0.6, 1.5);
+          teamAdjustments[homeId] = ((teamAdjustments[homeId] ?? 1.0) + ((actualH - savedHistory[idx]['predHome']) * 0.05)).clamp(0.6, 1.5);
+          teamAdjustments[awayId] = ((teamAdjustments[awayId] ?? 1.0) + ((actualA - savedHistory[idx]['predAway']) * 0.05)).clamp(0.6, 1.5);
           savedHistory[idx]['learned'] = true;
-          savedHistory[idx]['actual'] = '${actualHome.toInt()} - ${actualAway.toInt()}';
+          savedHistory[idx]['actual'] = '${actualH.toInt()} - ${actualA.toInt()}';
           updated = true;
         }
       }
@@ -114,7 +110,8 @@ class _HomeScreenState extends State<HomeScreen> {
       await prefs.setString('saved_history', json.encode(savedHistory));
     }
   }
-  String _getCountdownText(String dateStr, String status) {
+
+  String _countdown(String dateStr, String status) {
     if (status == 'FT') return 'انتهت المباراة';
     if (['1H', '2H', 'HT', 'ET', 'P'].contains(status)) return 'مباشر الآن 🔴';
     final diff = DateTime.parse(dateStr).toLocal().difference(DateTime.now());
@@ -129,18 +126,12 @@ class _HomeScreenState extends State<HomeScreen> {
         title: const Text('محلل المباريات الذكي ⚽'),
         backgroundColor: const Color(0xFF1E293B),
         actions: [
-          IconButton(
-            icon: const Icon(Icons.history),
-            onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => Directionality(textDirection: TextDirection.rtl, child: HistoryScreen(history: savedHistory, adjustmentsCount: teamAdjustments.length)))),
-          ),
+          IconButton(icon: const Icon(Icons.history), onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => Directionality(textDirection: TextDirection.rtl, child: HistoryScreen(history: savedHistory, adjustmentsCount: teamAdjustments.length))))),
           IconButton(icon: const Icon(Icons.refresh), onPressed: fetchTodayMatches),
-          IconButton(
-            icon: const Icon(Icons.settings),
-            onPressed: () async {
-              await Navigator.push(context, MaterialPageRoute(builder: (_) => const Directionality(textDirection: TextDirection.rtl, child: SettingsScreen())));
-              _loadLocalData();
-            },
-          ),
+          IconButton(icon: const Icon(Icons.settings), onPressed: () async {
+            await Navigator.push(context, MaterialPageRoute(builder: (_) => const Directionality(textDirection: TextDirection.rtl, child: SettingsScreen())));
+            _loadLocalData();
+          }),
         ],
       ),
       body: isLoading
@@ -168,7 +159,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                                   children: [
                                     Text('🕒 $localTime', style: const TextStyle(color: Color(0xFF3B82F6))),
-                                    Text(_getCountdownText(dateStr, m['fixture']['status']['short']), style: const TextStyle(color: Color(0xFF10B981), fontWeight: FontWeight.bold)),
+                                    Text(_countdown(dateStr, m['fixture']['status']['short']), style: const TextStyle(color: Color(0xFF10B981), fontWeight: FontWeight.bold)),
                                   ],
                                 ),
                               ],
@@ -182,7 +173,6 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 }
-
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
   @override
@@ -190,8 +180,7 @@ class SettingsScreen extends StatefulWidget {
 }
 
 class _SettingsScreenState extends State<SettingsScreen> {
-  final _footballCtrl = TextEditingController();
-  final _geminiCtrl = TextEditingController();
+  final _footballCtrl = TextEditingController(), _geminiCtrl = TextEditingController();
   String footballStatus = '', geminiStatus = '';
   Color footballColor = Colors.grey, geminiColor = Colors.grey;
   bool testingFootball = false, testingGemini = false;
@@ -219,7 +208,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     if (key.isEmpty) return;
     setState(() { testingFootball = true; footballStatus = 'جاري الفحص...'; footballColor = Colors.amber; });
     try {
-      final res = await http.get(Uri.parse('https://api-sports.io'), headers: {'x-apisports-key': key});
+      final res = await http.get(Uri.parse('$apiBase/status'), headers: {'x-apisports-key': key});
       final body = json.decode(res.body);
       if (res.statusCode == 200 && body['response']?['requests'] != null) {
         final req = body['response']['requests'];
@@ -238,8 +227,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
     if (key.isEmpty) return;
     setState(() { testingGemini = true; geminiStatus = 'جاري الفحص...'; geminiColor = Colors.amber; });
     try {
-      final url = Uri.parse('https://googleapis.com');
-      final res = await http.post(url, headers: {'Content-Type': 'application/json'}, body: json.encode({'contents': [{'parts': [{'text': 'hi'}]}]}));
+      final gBase = 'https://' + 'https://googleapis.com';
+      final res = await http.post(Uri.parse(gBase), headers: {'Content-Type': 'application/json'}, body: json.encode({'contents': [{'parts': [{'text': 'hi'}]}]}));
       if (res.statusCode == 200) {
         setState(() { geminiStatus = 'مفتاح المحلل الذكي شغال ✅'; geminiColor = const Color(0xFF10B981); });
       } else {
@@ -314,10 +303,10 @@ class _MatchAnalysisScreenState extends State<MatchAnalysisScreen> {
     final awayId = widget.match['teams']['away']['id'].toString();
 
     try {
-      final injRes = await http.get(Uri.parse('https://api-sports.io'), headers: {'x-apisports-key': widget.footballApiKey});
+      final injRes = await http.get(Uri.parse('$apiBase/injuries?fixture=$fixtureId'), headers: {'x-apisports-key': widget.footballApiKey});
       if (injRes.statusCode == 200) injuries = json.decode(injRes.body)['response'] ?? [];
 
-      final predRes = await http.get(Uri.parse('https://api-sports.io'), headers: {'x-apisports-key': widget.footballApiKey});
+      final predRes = await http.get(Uri.parse('$apiBase/predictions?fixture=$fixtureId'), headers: {'x-apisports-key': widget.footballApiKey});
       if (predRes.statusCode == 200) {
         final predData = json.decode(predRes.body)['response'];
         if (predData != null && predData.isNotEmpty) {
@@ -370,87 +359,6 @@ class _MatchAnalysisScreenState extends State<MatchAnalysisScreen> {
     final prompt = 'أنت محلل رياضي خبير. حلل مباراة $home ضد $away بالعربية باختصار ونقاط واضحة: الأهداف المتوقعة $home (${expHomeGoals.toStringAsFixed(1)}) - $away (${expAwayGoals.toStringAsFixed(1)})، نسب الفوز (${homeWinProb.toStringAsFixed(0)}% / ${drawProb.toStringAsFixed(0)}% / ${awayWinProb.toStringAsFixed(0)}%)، أكثر من 2.5 هدف ${over25Prob.toStringAsFixed(0)}%، الركنيات ${expectedCorners.toStringAsFixed(1)}، الغيابات: $injText.';
 
     try {
-      final url = Uri.parse('https://googleapis.com{widget.geminiApiKey}');
-      final res = await http.post(url, headers: {'Content-Type': 'application/json'}, body: json.encode({'contents': [{'parts': [{'text': prompt}]}]}));
+      final gBase = 'https://' + 'https://googleapis.com{widget.geminiApiKey}';
+      final res = await http.post(Uri.parse(gBase), headers: {'Content-Type': 'application/json'}, body: json.encode({'contents': [{'parts': [{'text': prompt}]}]}));
       if (res.statusCode == 200) {
-        setState(() => aiPunditAnalysis = json.decode(res.body)['candidates'][0]['content']['parts'][0]['text']);
-      } else {
-        setState(() => aiPunditAnalysis = 'تعذر جلب تحليل المحلل، تأكد من المفتاح أو الـ VPN.');
-      }
-    } catch (_) {
-      setState(() => aiPunditAnalysis = 'خطأ في الاتصال بالمحلل الذكي.');
-    }
-    setState(() => loadingAi = false);
-  }
-  @override
-  Widget build(BuildContext context) {
-    final home = widget.match['teams']['home']['name'], away = widget.match['teams']['away']['name'];
-    return Scaffold(
-      appBar: AppBar(title: Text('$home 🆚 $away')),
-      body: loadingDetails
-          ? const Center(child: CircularProgressIndicator(color: Color(0xFF10B981)))
-          : SingleChildScrollView(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                children: [
-                  _card('📊 توقع النتيجة (بواسون + التعلم الذاتي)', Column(children: [
-                    Row(mainAxisAlignment: MainAxisAlignment.spaceAround, children: [
-                      _prob('فوز $home', '${homeWinProb.toStringAsFixed(1)}%', const Color(0xFF10B981)),
-                      _prob('تعادل', '${drawProb.toStringAsFixed(1)}%', Colors.amber),
-                      _prob('فوز $away', '${awayWinProb.toStringAsFixed(1)}%', const Color(0xFF3B82F6)),
-                    ]),
-                    const SizedBox(height: 10),
-                    Text('النتيجة الأقرب: ${expHomeGoals.round()} - ${expAwayGoals.round()}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-                  ])),
-                  _card('⚽ خط الأهداف والركنيات', Column(children: [
-                    ListTile(title: const Text('خط الأهداف (2.5)'), trailing: Text(over25Prob >= 55 ? 'أكثر من 2.5 (${over25Prob.toStringAsFixed(0)}%)' : 'أقل من 2.5 (${(100 - over25Prob).toStringAsFixed(0)}%)', style: const TextStyle(color: Color(0xFF10B981), fontWeight: FontWeight.bold))),
-                    ListTile(title: const Text('إجمالي الركنيات'), trailing: Text('${expectedCorners.toStringAsFixed(1)} (${expectedCorners > 9.5 ? "+9.5" : "-9.5"})', style: const TextStyle(color: Colors.amber, fontWeight: FontWeight.bold))),
-                  ])),
-                  _card('🏥 الإصابات والغيابات (${injuries.length})', injuries.isEmpty
-                      ? const Text('لا توجد إصابات مسجلة.', style: TextStyle(color: Colors.grey))
-                      : Column(children: injuries.map((i) => ListTile(dense: true, leading: const Icon(Icons.medical_services, color: Colors.redAccent), title: Text('${i['player']['name']} (${i['team']['name']})'), subtitle: Text('${i['player']['reason'] ?? 'إصابة'}'))).toList())),
-                  _card('🎙️ تحليل المحلل الرياضي (AI)', widget.geminiApiKey.isEmpty
-                      ? const Text('أضف مفتاح Gemini في الإعدادات لتفعيل التحليل.', style: TextStyle(color: Colors.grey))
-                      : loadingAi ? const Center(child: CircularProgressIndicator()) : Text(aiPunditAnalysis, style: const TextStyle(height: 1.5))),
-                ],
-              ),
-            ),
-    );
-  }
-
-  Widget _card(String title, Widget child) => Card(margin: const EdgeInsets.only(bottom: 14), child: Padding(padding: const EdgeInsets.all(14), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(title, style: const TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF10B981))), const Divider(), child])));
-  Widget _prob(String l, String v, Color c) => Column(children: [Text(v, style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: c)), Text(l, style: const TextStyle(fontSize: 12, color: Colors.grey))]);
-}
-
-class HistoryScreen extends StatelessWidget {
-  final List<dynamic> history;
-  final int adjustmentsCount;
-  const HistoryScreen({super.key, required this.history, required this.adjustmentsCount});
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('ذاكرة التعلم الذاتي 🧠')),
-      body: Column(
-        children: [
-          Container(width: double.infinity, padding: const EdgeInsets.all(14), color: const Color(0xFF1E293B), child: Text('الفرق التي تم تحديث قوتها تلقائياً: $adjustmentsCount فريق', style: const TextStyle(color: Color(0xFF10B981), fontWeight: FontWeight.bold))),
-          Expanded(
-            child: history.isEmpty
-                ? const Center(child: Text('لا توجد مباريات محفوظة بعد.'))
-                : ListView.builder(
-                    itemCount: history.length,
-                    itemBuilder: (_, i) {
-                      final item = history[history.length - 1 - i];
-                      return ListTile(
-                        title: Text(item['match']),
-                        subtitle: Text('التوقع: ${item['predHome'].toStringAsFixed(1)} - ${item['predAway'].toStringAsFixed(1)} | الفعلي: ${item['actual']}'),
-                        trailing: Icon(item['learned'] == true ? Icons.check_circle : Icons.hourglass_bottom, color: item['learned'] == true ? const Color(0xFF10B981) : Colors.amber),
-                      );
-                    },
-                  ),
-          ),
-        ],
-      ),
-    );
-  }
-}
