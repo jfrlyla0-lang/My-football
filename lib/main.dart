@@ -1,19 +1,76 @@
 import 'dart:convert';
+import 'dart:io';
 import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
+import 'package:http/io_client.dart';
 import 'package:intl/intl.dart' as intl;
 import 'package:shared_preferences/shared_preferences.dart';
 
-const String apiBase = 'https://' 'v3.football.api-sports.io';
+const String apiHost = 'v3.football.' 'api-sports.io';
+const String apiBase = 'https://$apiHost';
 const String gHost = 'generativelanguage.' 'googleapis.com';
-const String geminiBase = 'https://$gHost/v1beta/models/gemini-2.5-flash:generateContent';
+
+class SmartNetwork {
+  static String? _cachedApiIp;
+  static String? _cachedGoogleIp;
+
+  static Future<String?> _resolveDoH(String domain) async {
+    try {
+      final dohUrl = 'https://' '8.8.8.8/resolve?name=$domain&type=A';
+      final res = await http.get(Uri.parse(dohUrl)).timeout(const Duration(seconds: 5));
+      if (res.statusCode == 200) {
+        final data = json.decode(res.body);
+        if (data['Answer'] != null) {
+          for (var ans in data['Answer']) {
+            if (ans['type'] == 1) return ans['data'];
+          }
+        }
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  static Future<http.Client> getClient() async {
+    _cachedApiIp ??= await _resolveDoH(apiHost);
+    _cachedGoogleIp ??= await _resolveDoH(gHost);
+    final ioClient = HttpClient()..badCertificateCallback = (X509Certificate cert, String host, int port) => true;
+    return IOClient(ioClient);
+  }
+
+  static Future<http.Response> smartGet(String path, Map<String, String> headers) async {
+    try {
+      return await http.get(Uri.parse('$apiBase$path'), headers: headers).timeout(const Duration(seconds: 8));
+    } catch (_) {
+      _cachedApiIp ??= await _resolveDoH(apiHost);
+      if (_cachedApiIp != null) {
+        final client = await getClient();
+        final newHeaders = Map<String, String>.from(headers)..['Host'] = apiHost;
+        return await client.get(Uri.parse('https://$_cachedApiIp$path'), headers: newHeaders);
+      }
+      rethrow;
+    }
+  }
+
+  static Future<http.Response> smartGeminiPost(String key, String bodyJson) async {
+    final path = '/v1beta/models/gemini-2.5-flash:generateContent?key=$key';
+    try {
+      return await http.post(Uri.parse('https://$gHost$path'), headers: {'Content-Type': 'application/json'}, body: bodyJson).timeout(const Duration(seconds: 12));
+    } catch (_) {
+      _cachedGoogleIp ??= await _resolveDoH(gHost);
+      if (_cachedGoogleIp != null) {
+        final client = await getClient();
+        return await client.post(Uri.parse('https://$_cachedGoogleIp$path'), headers: {'Content-Type': 'application/json', 'Host': gHost}, body: bodyJson);
+      }
+      rethrow;
+    }
+  }
+}
 
 void main() => runApp(const ProFootballApp());
 
 class ProFootballApp extends StatelessWidget {
   const ProFootballApp({super.key});
-
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
@@ -67,7 +124,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
     try {
       final today = intl.DateFormat('yyyy-MM-dd').format(DateTime.now());
-      final response = await http.get(Uri.parse('$apiBase/fixtures?date=$today'), headers: {'x-apisports-key': footballApiKey});
+      final response = await SmartNetwork.smartGet('/fixtures?date=$today', {'x-apisports-key': footballApiKey});
 
       if (response.statusCode == 200) {
         final data = json.decode(response.body);
@@ -82,7 +139,7 @@ class _HomeScreenState extends State<HomeScreen> {
         setState(() { errorMessage = 'فشل الاتصال (${response.statusCode})'; isLoading = false; });
       }
     } catch (e) {
-      setState(() { errorMessage = 'تأكد من الإنترنت أو الـ VPN: $e'; isLoading = false; });
+      setState(() { errorMessage = 'تعذر الاتصال بالسيرفر، جرب تغيير الشبكة أو الـ VPN: $e'; isLoading = false; });
     }
   }
 
@@ -208,9 +265,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Future<void> _testFootball() async {
     final key = _footballCtrl.text.trim();
     if (key.isEmpty) return;
-    setState(() { testingFootball = true; footballStatus = 'جاري الفحص...'; footballColor = Colors.amber; });
+    setState(() { testingFootball = true; footballStatus = 'جاري الفحص الذكي...'; footballColor = Colors.amber; });
     try {
-      final res = await http.get(Uri.parse('$apiBase/status'), headers: {'x-apisports-key': key});
+      final res = await SmartNetwork.smartGet('/status', {'x-apisports-key': key});
       final body = json.decode(res.body);
       if (res.statusCode == 200 && body['response']?['requests'] != null) {
         final req = body['response']['requests'];
@@ -219,7 +276,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         setState(() { footballStatus = 'المفتاح غير صحيح ❌'; footballColor = Colors.redAccent; });
       }
     } catch (_) {
-      setState(() { footballStatus = 'تعذر الاتصال، تأكد من الإنترنت/VPN ❌'; footballColor = Colors.redAccent; });
+      setState(() { footballStatus = 'تعذر الاتصال، تأكد من الإنترنت ❌'; footballColor = Colors.redAccent; });
     }
     setState(() => testingFootball = false);
   }
@@ -227,13 +284,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Future<void> _testGemini() async {
     final key = _geminiCtrl.text.trim();
     if (key.isEmpty) return;
-    setState(() { testingGemini = true; geminiStatus = 'جاري الفحص...'; geminiColor = Colors.amber; });
+    setState(() { testingGemini = true; geminiStatus = 'جاري الفحص الذكي...'; geminiColor = Colors.amber; });
     try {
-      final res = await http.post(Uri.parse('$geminiBase?key=$key'), headers: {'Content-Type': 'application/json'}, body: json.encode({'contents': [{'parts': [{'text': 'hi'}]}]}));
+      final res = await SmartNetwork.smartGeminiPost(key, json.encode({'contents': [{'parts': [{'text': 'hi'}]}]}));
       if (res.statusCode == 200) {
         setState(() { geminiStatus = 'مفتاح المحلل الذكي شغال ✅'; geminiColor = const Color(0xFF10B981); });
       } else {
-        setState(() { geminiStatus = 'غير صالح أو يحتاج VPN ❌'; geminiColor = Colors.redAccent; });
+        setState(() { geminiStatus = 'المفتاح غير صالح أو محظور ❌'; geminiColor = Colors.redAccent; });
       }
     } catch (_) {
       setState(() { geminiStatus = 'فشل الاتصال ❌'; geminiColor = Colors.redAccent; });
@@ -271,7 +328,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 }
-
 class MatchAnalysisScreen extends StatefulWidget {
   final dynamic match;
   final String footballApiKey, geminiApiKey;
@@ -304,10 +360,10 @@ class _MatchAnalysisScreenState extends State<MatchAnalysisScreen> {
     final awayId = widget.match['teams']['away']['id'].toString();
 
     try {
-      final injRes = await http.get(Uri.parse('$apiBase/injuries?fixture=$fixtureId'), headers: {'x-apisports-key': widget.footballApiKey});
+      final injRes = await SmartNetwork.smartGet('/injuries?fixture=$fixtureId', {'x-apisports-key': widget.footballApiKey});
       if (injRes.statusCode == 200) injuries = json.decode(injRes.body)['response'] ?? [];
 
-      final predRes = await http.get(Uri.parse('$apiBase/predictions?fixture=$fixtureId'), headers: {'x-apisports-key': widget.footballApiKey});
+      final predRes = await SmartNetwork.smartGet('/predictions?fixture=$fixtureId', {'x-apisports-key': widget.footballApiKey});
       if (predRes.statusCode == 200) {
         final predData = json.decode(predRes.body)['response'];
         if (predData != null && predData.isNotEmpty) {
@@ -360,11 +416,11 @@ class _MatchAnalysisScreenState extends State<MatchAnalysisScreen> {
     final prompt = 'أنت محلل رياضي خبير. حلل مباراة $home ضد $away بالعربية باختصار ونقاط واضحة: الأهداف المتوقعة $home (${expHomeGoals.toStringAsFixed(1)}) - $away (${expAwayGoals.toStringAsFixed(1)})، نسب الفوز (${homeWinProb.toStringAsFixed(0)}% / ${drawProb.toStringAsFixed(0)}% / ${awayWinProb.toStringAsFixed(0)}%)، أكثر من 2.5 هدف ${over25Prob.toStringAsFixed(0)}%، الركنيات ${expectedCorners.toStringAsFixed(1)}، الغيابات: $injText.';
 
     try {
-      final res = await http.post(Uri.parse('$geminiBase?key=${widget.geminiApiKey}'), headers: {'Content-Type': 'application/json'}, body: json.encode({'contents': [{'parts': [{'text': prompt}]}]}));
+      final res = await SmartNetwork.smartGeminiPost(widget.geminiApiKey, json.encode({'contents': [{'parts': [{'text': prompt}]}]}));
       if (res.statusCode == 200) {
         setState(() => aiPunditAnalysis = json.decode(res.body)['candidates'][0]['content']['parts'][0]['text']);
       } else {
-        setState(() => aiPunditAnalysis = 'تعذر جلب تحليل المحلل، تأكد من المفتاح أو الـ VPN.');
+        setState(() => aiPunditAnalysis = 'تعذر جلب تحليل المحلل، تأكد من المفتاح.');
       }
     } catch (_) {
       setState(() => aiPunditAnalysis = 'خطأ في الاتصال بالمحلل الذكي.');
