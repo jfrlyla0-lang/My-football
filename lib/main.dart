@@ -28,7 +28,7 @@ class ProFootballApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'محلل المباريات الذكي V3',
+      title: 'محلل المباريات الذكي V4',
       debugShowCheckedModeBanner: false,
       theme: ThemeData.dark().copyWith(
         scaffoldBackgroundColor: const Color(0xFF070D19),
@@ -53,7 +53,7 @@ class _HomeScreenState extends State<HomeScreen> {
   List<dynamic> allMatches = [], savedHistory = [];
   bool isLoading = false;
   int selectedTab = 0;
-  Map<String, double> teamAdjustments = {};
+  Map<String, dynamic> teamWeights = {};
 
   @override
   void initState() {
@@ -67,7 +67,7 @@ class _HomeScreenState extends State<HomeScreen> {
     setState(() {
       footballApiKey = prefs.getString('football_api_key') ?? '';
       geminiApiKey = prefs.getString('gemini_api_key') ?? '';
-      teamAdjustments = Map<String, double>.from(json.decode(prefs.getString('team_adjustments') ?? '{}'));
+      teamWeights = json.decode(prefs.getString('team_weights_v4') ?? '{}');
       savedHistory = json.decode(prefs.getString('saved_history') ?? '[]');
       if (cachedMatches != null && allMatches.isEmpty) {
         allMatches = json.decode(cachedMatches);
@@ -93,7 +93,7 @@ class _HomeScreenState extends State<HomeScreen> {
         fetched.sort((a, b) => a['fixture']['date'].compareTo(b['fixture']['date']));
         final prefs = await SharedPreferences.getInstance();
         await prefs.setString('offline_matches_cache', json.encode(fetched));
-        await _selfLearn(fetched);
+        await _selfLearnDual(fetched);
         setState(() {
           allMatches = fetched;
           isLoading = false;
@@ -111,8 +111,7 @@ class _HomeScreenState extends State<HomeScreen> {
       });
     }
   }
-
-  Future<void> _selfLearn(List<dynamic> fetchedMatches) async {
+  Future<void> _selfLearnDual(List<dynamic> fetchedMatches) async {
     final prefs = await SharedPreferences.getInstance();
     bool updated = false;
     for (var m in fetchedMatches) {
@@ -121,12 +120,23 @@ class _HomeScreenState extends State<HomeScreen> {
         final actualA = (m['goals']['away'] ?? 0).toDouble();
         final homeId = m['teams']['home']['id'].toString();
         final awayId = m['teams']['away']['id'].toString();
+        final homeName = m['teams']['home']['name'].toString();
+        final awayName = m['teams']['away']['name'].toString();
         final id = m['fixture']['id'].toString();
         final idx = savedHistory.indexWhere((h) => h['id'] == id && h['learned'] == false);
         if (idx != -1) {
-          const kFactor = 0.06;
-          teamAdjustments[homeId] = ((teamAdjustments[homeId] ?? 1.0) + ((actualH - savedHistory[idx]['predHome']) * kFactor)).clamp(0.6, 1.55);
-          teamAdjustments[awayId] = ((teamAdjustments[awayId] ?? 1.0) + ((actualA - savedHistory[idx]['predAway']) * kFactor)).clamp(0.6, 1.55);
+          final predH = (savedHistory[idx]['predHome'] as num).toDouble();
+          final predA = (savedHistory[idx]['predAway'] as num).toDouble();
+          final hData = Map<String, dynamic>.from(teamWeights[homeId] ?? {'name': homeName, 'att': 1.0, 'def': 1.0});
+          final aData = Map<String, dynamic>.from(teamWeights[awayId] ?? {'name': awayName, 'att': 1.0, 'def': 1.0});
+
+          hData['att'] = ((hData['att'] as num).toDouble() + ((actualH - predH) * 0.05)).clamp(0.65, 1.50);
+          hData['def'] = ((hData['def'] as num).toDouble() + ((actualA - predA) * 0.05)).clamp(0.65, 1.50);
+          aData['att'] = ((aData['att'] as num).toDouble() + ((actualA - predA) * 0.05)).clamp(0.65, 1.50);
+          aData['def'] = ((aData['def'] as num).toDouble() + ((actualH - predH) * 0.05)).clamp(0.65, 1.50);
+
+          teamWeights[homeId] = hData;
+          teamWeights[awayId] = aData;
           savedHistory[idx]['learned'] = true;
           savedHistory[idx]['actual'] = '${actualH.toInt()} - ${actualA.toInt()}';
           updated = true;
@@ -134,7 +144,7 @@ class _HomeScreenState extends State<HomeScreen> {
       }
     }
     if (updated) {
-      await prefs.setString('team_adjustments', json.encode(teamAdjustments));
+      await prefs.setString('team_weights_v4', json.encode(teamWeights));
       await prefs.setString('saved_history', json.encode(savedHistory));
     }
   }
@@ -183,9 +193,9 @@ class _HomeScreenState extends State<HomeScreen> {
     }).toList();
   }
 
-  String _countdown(String dateStr, String status, dynamic goals) {
+  String _countdown(String dateStr, String status, dynamic goals, int elapsed) {
     if (status == 'FT') return 'انتهت: ${goals['home']} - ${goals['away']}';
-    if (['1H', '2H', 'HT', 'ET', 'P'].contains(status)) return 'مباشر: ${goals['home']} - ${goals['away']} 🔴';
+    if (['1H', '2H', 'HT', 'ET', 'P'].contains(status)) return 'مباشر ($elapsedد): ${goals['home']} - ${goals['away']} 🔴';
     final diff = toSyriaTime(dateStr).difference(nowSyria());
     if (diff.isNegative) return 'جارية أو بدأت للتو';
     return 'متبقي: ${diff.inHours} س و ${diff.inMinutes % 60} د';
@@ -203,25 +213,65 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  void _showGoldenSheet() {
-    final candidates = _tabMatchesOnly.where((m) => m['fixture']['status']['short'] == 'NS').toList();
+  Future<void> _showSmartGoldenSheet() async {
+    final candidates = _tabMatchesOnly.where((m) => m['fixture']['status']['short'] == 'NS').take(8).toList();
     if (candidates.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('لا توجد مباريات قادمة لاستخراج الورقة الذهبية.')));
       return;
     }
-    final scored = candidates.map((m) {
-      final hId = m['teams']['home']['id'].toString();
-      final aId = m['teams']['away']['id'].toString();
-      final hW = teamAdjustments[hId] ?? 1.0;
-      final aW = teamAdjustments[aId] ?? 1.0;
-      final diff = (hW * 1.15 - aW).abs();
-      final pick = (hW * 1.15 >= aW) ? 'فوز أو تعادل ${m['teams']['home']['name']} (1X)' : 'فوز أو تعادل ${m['teams']['away']['name']} (X2)';
-      return {'match': '${m['teams']['home']['name']} 🆚 ${m['teams']['away']['name']}', 'pick': pick, 'score': diff};
-    }).toList();
-    scored.sort((a, b) => (b['score'] as double).compareTo(a['score'] as double));
-    final top3 = scored.take(3).toList();
-    final shareText = '🏆 ورقة اليوم الذهبية (محلل المباريات الذكي):\n\n${top3.map((e) => '⚽ ${e['match']}\n✅ التوقع الآمن: ${e['pick']}').join('\n\n')}';
 
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const Center(child: CircularProgressIndicator(color: Colors.amber)),
+    );
+
+    final List<Map<String, dynamic>> evaluated = [];
+    for (var m in candidates) {
+      try {
+        final fId = m['fixture']['id'];
+        final hId = m['teams']['home']['id'].toString();
+        final aId = m['teams']['away']['id'].toString();
+        final res = await cfGet('/predictions?fixture=$fId', footballApiKey);
+        double hGf = 1.35, hGa = 1.15, aGf = 1.15, aGa = 1.25;
+        if (res.statusCode == 200) {
+          final pList = json.decode(res.body)['response'] as List?;
+          if (pList != null && pList.isNotEmpty) {
+            final item = pList[0];
+            hGf = double.tryParse(item['teams']['home']['last_5']['goals']['for']['average'].toString()) ?? 1.35;
+            hGa = double.tryParse(item['teams']['home']['last_5']['goals']['against']?['average']?.toString() ?? '1.15') ?? 1.15;
+            aGf = double.tryParse(item['teams']['away']['last_5']['goals']['for']['average'].toString()) ?? 1.15;
+            aGa = double.tryParse(item['teams']['away']['last_5']['goals']['against']?['average']?.toString() ?? '1.25') ?? 1.25;
+          }
+        }
+        final hAtt = (teamWeights[hId]?['att'] ?? 1.0).toDouble();
+        final hDef = (teamWeights[hId]?['def'] ?? 1.0).toDouble();
+        final aAtt = (teamWeights[aId]?['att'] ?? 1.0).toDouble();
+        final aDef = (teamWeights[aId]?['def'] ?? 1.0).toDouble();
+
+        final expH = ((hGf * hAtt + aGa * aDef) / 2.0) * 1.12;
+        final expA = ((aGf * aAtt + hGa * hDef) / 2.0);
+        final diff = (expH - expA).abs();
+        final pick = expH >= expA
+            ? 'فوز أو تعادل ${m['teams']['home']['name']} (1X)'
+            : 'فوز أو تعادل ${m['teams']['away']['name']} (X2)';
+        final conf = (55 + diff * 22).clamp(55.0, 92.0);
+        evaluated.add({
+          'match': '${m['teams']['home']['name']} 🆚 ${m['teams']['away']['name']}',
+          'pick': pick,
+          'conf': conf,
+        });
+      } catch (_) {}
+    }
+
+    if (mounted) Navigator.pop(context);
+    if (evaluated.isEmpty) return;
+
+    evaluated.sort((a, b) => (b['conf'] as double).compareTo(a['conf'] as double));
+    final top3 = evaluated.take(3).toList();
+    final shareText = '🏆 ورقة اليوم الذهبية (محلل المباريات الذكي V4):\n\n${top3.map((e) => '⚽ ${e['match']}\n✅ ${e['pick']} (ثقة ${(e['conf'] as double).toStringAsFixed(0)}%)').join('\n\n')}';
+
+    if (!mounted) return;
     showDialog(
       context: context,
       builder: (ctx) => Directionality(
@@ -229,7 +279,7 @@ class _HomeScreenState extends State<HomeScreen> {
         child: AlertDialog(
           backgroundColor: const Color(0xFF111A2E),
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18), side: const BorderSide(color: Colors.amber, width: 1)),
-          title: const Row(children: [Icon(Icons.workspace_premium, color: Colors.amber), SizedBox(width: 8), Text('ورقة اليوم الذهبية', style: TextStyle(color: Colors.amber, fontWeight: FontWeight.bold))]),
+          title: const Row(children: [Icon(Icons.workspace_premium, color: Colors.amber), SizedBox(width: 8), Text('ورقة اليوم الذهبية (محسوبة)', style: TextStyle(color: Colors.amber, fontWeight: FontWeight.bold, fontSize: 16))]),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             children: top3.map((item) => Container(
@@ -239,7 +289,7 @@ class _HomeScreenState extends State<HomeScreen> {
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(item['match'].toString(), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
                 const SizedBox(height: 4),
-                Text('✅ ${item['pick']}', style: const TextStyle(color: Color(0xFF10B981), fontSize: 12, fontWeight: FontWeight.bold)),
+                Text('✅ ${item['pick']} (ثقة ${(item['conf'] as double).toStringAsFixed(0)}%)', style: const TextStyle(color: Color(0xFF10B981), fontSize: 12, fontWeight: FontWeight.bold)),
               ]),
             )).toList(),
           ),
@@ -248,7 +298,7 @@ class _HomeScreenState extends State<HomeScreen> {
               onPressed: () {
                 Clipboard.setData(ClipboardData(text: shareText));
                 Navigator.pop(ctx);
-                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم نسخ الورقة الذهبية للمشاركة ✅'), backgroundColor: Color(0xFF10B981)));
+                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم نسخ الورقة الذهبية ✅'), backgroundColor: Color(0xFF10B981)));
               },
               icon: const Icon(Icons.copy, color: Colors.amber),
               label: const Text('نسخ للمشاركة', style: TextStyle(color: Colors.amber)),
@@ -259,8 +309,6 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
     );
   }
-
-
   Widget _tabButton(String label, int index) {
     final isSelected = selectedTab == index;
     return Expanded(
@@ -289,12 +337,12 @@ class _HomeScreenState extends State<HomeScreen> {
     final bubbles = _leagueBubbles;
     return Scaffold(
       appBar: AppBar(
-        title: const Text('محلل المباريات الذكي ⚽', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17)),
+        title: const Text('محلل المباريات الذكي V4 ⚽', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
         backgroundColor: const Color(0xFF0B1222),
         elevation: 0,
         actions: [
-          IconButton(icon: const Icon(Icons.workspace_premium, color: Colors.amber), tooltip: 'ورقة اليوم الذهبية', onPressed: _showGoldenSheet),
-          IconButton(icon: const Icon(Icons.bar_chart, color: Color(0xFF10B981)), onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => Directionality(textDirection: TextDirection.rtl, child: HistoryScreen(history: savedHistory, adjustmentsCount: teamAdjustments.length))))),
+          IconButton(icon: const Icon(Icons.workspace_premium, color: Colors.amber), tooltip: 'ورقة اليوم الذهبية', onPressed: _showSmartGoldenSheet),
+          IconButton(icon: const Icon(Icons.bar_chart, color: Color(0xFF10B981)), onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => Directionality(textDirection: TextDirection.rtl, child: HistoryScreen(history: savedHistory, teamWeights: teamWeights))))),
           IconButton(icon: const Icon(Icons.refresh), onPressed: fetchTodayMatches),
           IconButton(icon: const Icon(Icons.settings), onPressed: () async {
             await Navigator.push(context, MaterialPageRoute(builder: (_) => const Directionality(textDirection: TextDirection.rtl, child: SettingsScreen())));
@@ -367,6 +415,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 },
               ),
             ),
+
           Expanded(
             child: isLoading && allMatches.isEmpty
                 ? const Center(child: CircularProgressIndicator(color: Color(0xFF10B981)))
@@ -380,13 +429,14 @@ class _HomeScreenState extends State<HomeScreen> {
                             itemBuilder: (context, index) {
                               final m = displayed[index];
                               final dateStr = m['fixture']['date'];
+                              final elapsed = m['fixture']['status']['elapsed'] ?? 45;
                               final localTime = intl.DateFormat('hh:mm a').format(toSyriaTime(dateStr));
                               return Card(
                                 margin: const EdgeInsets.symmetric(vertical: 6),
                                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: BorderSide(color: Colors.white.withOpacity(0.07))),
                                 child: InkWell(
                                   borderRadius: BorderRadius.circular(16),
-                                  onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => Directionality(textDirection: TextDirection.rtl, child: MatchAnalysisScreen(match: m, footballApiKey: footballApiKey, geminiApiKey: geminiApiKey, teamAdjustments: teamAdjustments)))).then((_) => _loadLocalData()),
+                                  onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => Directionality(textDirection: TextDirection.rtl, child: MatchAnalysisScreen(match: m, footballApiKey: footballApiKey, geminiApiKey: geminiApiKey, teamWeights: teamWeights)))).then((_) => _loadLocalData()),
                                   child: Padding(
                                     padding: const EdgeInsets.all(14),
                                     child: Column(
@@ -395,7 +445,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                                           children: [
                                             Text('🏆 ${m['league']['name']}', style: const TextStyle(color: Color(0xFF38BDF8), fontSize: 11, fontWeight: FontWeight.bold)),
-                                            Text(_countdown(dateStr, m['fixture']['status']['short'], m['goals']), style: const TextStyle(color: Color(0xFF10B981), fontSize: 11, fontWeight: FontWeight.bold)),
+                                            Text(_countdown(dateStr, m['fixture']['status']['short'], m['goals'], elapsed), style: const TextStyle(color: Color(0xFF10B981), fontSize: 11, fontWeight: FontWeight.bold)),
                                           ],
                                         ),
                                         const SizedBox(height: 12),
@@ -562,8 +612,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
 class MatchAnalysisScreen extends StatefulWidget {
   final dynamic match;
   final String footballApiKey, geminiApiKey;
-  final Map<String, double> teamAdjustments;
-  const MatchAnalysisScreen({super.key, required this.match, required this.footballApiKey, required this.geminiApiKey, required this.teamAdjustments});
+  final Map<String, dynamic> teamWeights;
+  const MatchAnalysisScreen({super.key, required this.match, required this.footballApiKey, required this.geminiApiKey, required this.teamWeights});
   @override
   State<MatchAnalysisScreen> createState() => _MatchAnalysisScreenState();
 }
@@ -574,7 +624,7 @@ class _MatchAnalysisScreenState extends State<MatchAnalysisScreen> {
   double homeWinProb = 0, drawProb = 0, awayWinProb = 0, over25Prob = 0, bttsProb = 0, expectedCorners = 9.5, expectedCards = 3.8, expHomeGoals = 1.3, expAwayGoals = 1.1;
   double confidenceScore = 75.0;
   String aiPunditAnalysis = '', bestExactScore = '1 - 1', h2hInfo = '', recordsInfo = '';
-  String safePick = '', valuePick = '', trapAlert = '', halfTimeInsight = '';
+  String homeForm = '', awayForm = '', safePick = '', valuePick = '', trapAlert = '', liveInsight = '';
 
   @override
   void initState() {
@@ -591,9 +641,12 @@ class _MatchAnalysisScreenState extends State<MatchAnalysisScreen> {
     final awayId = widget.match['teams']['away']['id'].toString();
     final homeName = widget.match['teams']['home']['name'];
     final awayName = widget.match['teams']['away']['name'];
+    final status = widget.match['fixture']['status']['short'];
+    final elapsed = (widget.match['fixture']['status']['elapsed'] ?? 45) as int;
 
     double hGf = 1.35, hGa = 1.15, aGf = 1.15, aGa = 1.25;
     double marketH = 0, marketA = 0;
+    int hH2hWins = 0, aH2hWins = 0;
     bool isKnockout = false;
 
     try {
@@ -609,12 +662,16 @@ class _MatchAnalysisScreenState extends State<MatchAnalysisScreen> {
           aGf = double.tryParse(item['teams']['away']['last_5']['goals']['for']['average'].toString()) ?? 1.15;
           aGa = double.tryParse(item['teams']['away']['last_5']['goals']['against']?['average']?.toString() ?? '1.25') ?? 1.25;
           h2hInfo = item['h2h'] ?? '';
+          hH2hWins = (item['hH2hWins'] ?? 0) as int;
+          aH2hWins = (item['aH2hWins'] ?? 0) as int;
+          homeForm = item['homeForm'] ?? '';
+          awayForm = item['awayForm'] ?? '';
           isKnockout = item['isKnockout'] == true;
           marketH = (item['marketHomeProb'] ?? 0).toDouble();
           marketA = (item['marketAwayProb'] ?? 0).toDouble();
           final hRec = item['homeRecord'] ?? '';
           final aRec = item['awayRecord'] ?? '';
-          if (hRec.isNotEmpty || aRec.isNotEmpty) recordsInfo = 'سجل المضيف: $hRec | سجل الضيف: $aRec';
+          if (hRec.isNotEmpty || aRec.isNotEmpty) recordsInfo = 'سجل المضيف (أرضه): $hRec | الضيف (خارجه): $aRec';
         }
       }
     } catch (_) {}
@@ -623,27 +680,56 @@ class _MatchAnalysisScreenState extends State<MatchAnalysisScreen> {
     int awayInj = injuries.where((i) => i['team']['id'].toString() == awayId).length;
     final knockoutFactor = isKnockout ? 0.88 : 1.0;
 
-    expHomeGoals = (((hGf + aGa) / 2.0) * (widget.teamAdjustments[homeId] ?? 1.0) * (1 - (homeInj * 0.03)) * 1.12 * knockoutFactor).clamp(0.3, 4.5);
-    expAwayGoals = (((aGf + hGa) / 2.0) * (widget.teamAdjustments[awayId] ?? 1.0) * (1 - (awayInj * 0.03)) * knockoutFactor).clamp(0.3, 4.5);
+    final hAtt = (widget.teamWeights[homeId]?['att'] ?? 1.0).toDouble();
+    final hDef = (widget.teamWeights[homeId]?['def'] ?? 1.0).toDouble();
+    final aAtt = (widget.teamWeights[awayId]?['att'] ?? 1.0).toDouble();
+    final aDef = (widget.teamWeights[awayId]?['def'] ?? 1.0).toDouble();
+
+    final h2hBonusH = hH2hWins >= 3 ? 1.10 : 1.0;
+    final h2hBonusA = aH2hWins >= 3 ? 1.10 : 1.0;
+
+    expHomeGoals = (((hGf * hAtt + aGa * aDef) / 2.0) * (1 - (homeInj * 0.03)) * 1.12 * knockoutFactor * h2hBonusH).clamp(0.3, 4.5);
+    expAwayGoals = (((aGf * aAtt + hGa * hDef) / 2.0) * (1 - (awayInj * 0.03)) * knockoutFactor * h2hBonusA).clamp(0.3, 4.5);
+
+    double calcHomeLambda = expHomeGoals;
+    double calcAwayLambda = expAwayGoals;
+    int curH = (widget.match['goals']['home'] ?? 0) as int;
+    int curA = (widget.match['goals']['away'] ?? 0) as int;
+
+    if (['1H', '2H', 'HT', 'ET'].contains(status)) {
+      final remRatio = ((90 - elapsed).clamp(5, 90)) / 90.0;
+      calcHomeLambda = (expHomeGoals * remRatio).clamp(0.05, 4.0);
+      calcAwayLambda = (expAwayGoals * remRatio).clamp(0.05, 4.0);
+      final probMoreGoal = (1 - exp(-(calcHomeLambda + calcAwayLambda))) * 100;
+      liveInsight = '🔴 بث مباشر (دقيقة $elapsed): احتمال تسجيل هدف إضافي قبل النهاية ${probMoreGoal.toStringAsFixed(0)}%';
+    } else {
+      curH = 0;
+      curA = 0;
+      liveInsight = (expHomeGoals + expAwayGoals) >= 2.7
+          ? '🔥 بداية هجومية متوقعة (احتمال هدف في الشوط الأول مرتفع)'
+          : '⏱️ حسم متأخر متوقع (أغلب الأهداف مرجحة في الشوط الثاني)';
+    }
 
     double hWin = 0, drw = 0, aWin = 0, under25 = 0, btts = 0, maxScoreP = -1;
     for (int h = 0; h <= 6; h++) {
       for (int a = 0; a <= 6; a++) {
-        double p = _poisson(h, expHomeGoals) * _poisson(a, expAwayGoals);
-        if (h == 0 && a == 0) p *= 1.12;
-        if (h == 1 && a == 1) p *= 1.10;
-        if (h > a) hWin += p; else if (h == a) drw += p; else aWin += p;
-        if (h + a <= 2) under25 += p;
-        if (h > 0 && a > 0) btts += p;
-        if (p > maxScoreP) { maxScoreP = p; bestExactScore = '$h - $a'; }
+        double p = _poisson(h, calcHomeLambda) * _poisson(a, calcAwayLambda);
+        if (h == 0 && a == 0 && curH == 0 && curA == 0) p *= 1.12;
+        if (h + curH == 1 && a + curA == 1) p *= 1.10;
+        final finalH = curH + h;
+        final finalA = curA + a;
+        if (finalH > finalA) hWin += p; else if (finalH == finalA) drw += p; else aWin += p;
+        if (finalH + finalA <= 2) under25 += p;
+        if (finalH > 0 && finalA > 0) btts += p;
+        if (p > maxScoreP) { maxScoreP = p; bestExactScore = '$finalH - $finalA'; }
       }
     }
 
     final rng = Random(fixtureId);
     int mcH = 0, mcD = 0, mcA = 0;
     for (int s = 0; s < 5000; s++) {
-      final simH = (expHomeGoals * (0.8 + rng.nextDouble() * 0.4)).round();
-      final simA = (expAwayGoals * (0.8 + rng.nextDouble() * 0.4)).round();
+      final simH = curH + (calcHomeLambda * (0.8 + rng.nextDouble() * 0.4)).round();
+      final simA = curA + (calcAwayLambda * (0.8 + rng.nextDouble() * 0.4)).round();
       if (simH > simA) mcH++; else if (simH == simA) mcD++; else mcA++;
     }
 
@@ -652,9 +738,18 @@ class _MatchAnalysisScreenState extends State<MatchAnalysisScreen> {
     double pD = ((drw / totalP) * 0.8 + (mcD / 5000.0) * 0.2) * 100;
     double pA = ((aWin / totalP) * 0.8 + (mcA / 5000.0) * 0.2) * 100;
 
+    final prefs = await SharedPreferences.getInstance();
     if (marketH > 0 && marketA > 0) {
-      if ((marketH * 100 - pH).abs() > 18) {
-        trapAlert = '⚠️ تنبيه انحراف: هناك فجوة كبيرة بين حساباتنا وتوقعات السوق العالمية!';
+      final initKey = 'init_odd_$fixtureId';
+      final savedInitH = prefs.getDouble(initKey);
+      if (savedInitH == null) {
+        await prefs.setDouble(initKey, marketH);
+      } else if (((marketH - savedInitH) * 100).abs() >= 12) {
+        final dir = marketH > savedInitH ? homeName : awayName;
+        trapAlert = '🚨 رادار السيولة (Smart Money): تحرك مفاجئ في السوق لصالح $dir!';
+      }
+      if (trapAlert.isEmpty && (marketH * 100 - pH).abs() > 18) {
+        trapAlert = '⚠️ تنبيه انحراف: فجوة كبيرة بين حساباتنا وتوقعات السوق العالمية!';
       }
       pH = pH * 0.75 + (marketH * 100) * 0.25;
       pA = pA * 0.75 + (marketA * 100) * 0.25;
@@ -663,7 +758,7 @@ class _MatchAnalysisScreenState extends State<MatchAnalysisScreen> {
 
     final maxProb = max(pH, max(pD, pA));
     confidenceScore = (maxProb + (expHomeGoals - expAwayGoals).abs() * 12).clamp(42.0, 94.0);
-    if (maxProb < 43) trapAlert = '⚠️ مباراة متقاربة جداً (احتمال مفاجأة أو تعادل مرتفع)';
+    if (trapAlert.isEmpty && maxProb < 43) trapAlert = '⚠️ مباراة متقاربة جداً (احتمال مفاجأة أو تعادل مرتفع)';
 
     if (pH >= pA && pH >= 48) {
       safePick = 'فوز أو تعادل $homeName (1X)';
@@ -678,11 +773,7 @@ class _MatchAnalysisScreenState extends State<MatchAnalysisScreen> {
 
     expectedCorners = 6.8 + ((expHomeGoals + expAwayGoals) * 1.35);
     expectedCards = isKnockout ? 4.6 : (3.2 + (1.5 - (expHomeGoals - expAwayGoals).abs()).clamp(0.0, 1.5));
-    halfTimeInsight = (expHomeGoals + expAwayGoals) >= 2.7
-        ? '🔥 بداية هجومية متوقعة (احتمال هدف في الشوط الأول مرتفع)'
-        : '⏱️ حسم متأخر متوقع (أغلب الأهداف مرجحة في الشوط الثاني)';
 
-    final prefs = await SharedPreferences.getInstance();
     List<dynamic> hist = json.decode(prefs.getString('saved_history') ?? '[]');
     if (!hist.any((item) => item['id'] == fixtureId.toString())) {
       hist.add({'id': fixtureId.toString(), 'match': '$homeName vs $awayName', 'predHome': expHomeGoals, 'predAway': expAwayGoals, 'learned': false, 'actual': 'قيد الانتظار'});
@@ -704,14 +795,15 @@ class _MatchAnalysisScreenState extends State<MatchAnalysisScreen> {
     setState(() => loadingAi = true);
     final home = widget.match['teams']['home']['name'], away = widget.match['teams']['away']['name'];
     final injText = injuries.isEmpty ? 'لا توجد إصابات.' : injuries.map((i) => '${i['player']['name']} (${i['team']['name']})').join('، ');
-    final prompt = 'أنت محلل رياضي خبير. حلل مباراة $home ضد $away بالعربية في 3 نقاط احترافية موجزة (القراءة التكتيكية، تأثير الغيابات والإحصائيات، الخلاصة): الأهداف المتوقعة $home (${expHomeGoals.toStringAsFixed(1)}) - $away (${expAwayGoals.toStringAsFixed(1)})، النتيجة الأقرب $bestExactScore، نسب الفوز (${homeWinProb.toStringAsFixed(0)}% / ${drawProb.toStringAsFixed(0)}% / ${awayWinProb.toStringAsFixed(0)}%)، الخيار الآمن: $safePick، أكثر من 2.5 هدف ${over25Prob.toStringAsFixed(0)}%، تسجيل الفريقين ${bttsProb.toStringAsFixed(0)}%، الركنيات ${expectedCorners.toStringAsFixed(1)}، البطاقات ${expectedCards.toStringAsFixed(1)}، السجل: $recordsInfo، المواجهات: $h2hInfo، الغيابات: $injText.';
+    final prompt = 'أنت محلل رياضي خبير. حلل مباراة $home ضد $away بالعربية في 3 نقاط احترافية موجزة بدون استخدام رموز النجمتين: الأهداف المتوقعة $home (${expHomeGoals.toStringAsFixed(1)}) - $away (${expAwayGoals.toStringAsFixed(1)})، النتيجة الأقرب $bestExactScore، نسب الفوز (${homeWinProb.toStringAsFixed(0)}% / ${drawProb.toStringAsFixed(0)}% / ${awayWinProb.toStringAsFixed(0)}%)، الخيار الآمن: $safePick، سلسلة النتائج ($homeForm / $awayForm)، سجل الأرض/الخارج: $recordsInfo، المواجهات المباشرة: $h2hInfo، الغيابات: $injText.';
     try {
       final key = widget.geminiApiKey.trim();
       final res = await http.post(Uri.parse('$geminiBase?key=${Uri.encodeComponent(key)}'), headers: {'Content-Type': 'application/json', 'x-goog-api-key': key}, body: json.encode({'contents': [{'role': 'user', 'parts': [{'text': prompt}]}]}));
       final data = json.decode(utf8.decode(res.bodyBytes));
       if (res.statusCode == 200) {
+        final rawText = (data['candidates']?[0]?['content']?['parts']?[0]?['text'] ?? 'لم يصل رد من المحلل.').toString();
         setState(() {
-          aiPunditAnalysis = data['candidates']?[0]?['content']?['parts']?[0]?['text'] ?? 'لم يصل رد من المحلل.';
+          aiPunditAnalysis = rawText.replaceAll('**', '');
           loadingAi = false;
         });
       } else {
@@ -737,6 +829,28 @@ class _MatchAnalysisScreenState extends State<MatchAnalysisScreen> {
           ClipRRect(borderRadius: BorderRadius.circular(6), child: LinearProgressIndicator(value: (val / 100).clamp(0.0, 1.0), minHeight: 8, backgroundColor: Colors.white10, valueColor: AlwaysStoppedAnimation<Color>(color))),
         ],
       ),
+    );
+  }
+
+  Widget _formBadges(String label, String formStr) {
+    if (formStr.isEmpty) return const SizedBox.shrink();
+    final parts = formStr.split('-');
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text('$label: ', style: const TextStyle(fontSize: 11, color: Colors.grey)),
+        ...parts.map((r) {
+          final c = r == 'W' ? const Color(0xFF10B981) : (r == 'L' ? Colors.redAccent : Colors.amber);
+          return Container(
+            margin: const EdgeInsets.symmetric(horizontal: 2),
+            width: 18,
+            height: 18,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(color: c.withOpacity(0.2), shape: BoxShape.circle, border: Border.all(color: c, width: 1)),
+            child: Text(r, style: TextStyle(fontSize: 9, fontWeight: FontWeight.bold, color: c)),
+          );
+        }),
+      ],
     );
   }
 
@@ -769,6 +883,26 @@ class _MatchAnalysisScreenState extends State<MatchAnalysisScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  if (recordsInfo.isNotEmpty || homeForm.isNotEmpty || awayForm.isNotEmpty)
+                    Card(
+                      margin: const EdgeInsets.only(bottom: 10),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                      child: Padding(
+                        padding: const EdgeInsets.all(12),
+                        child: Column(
+                          children: [
+                            if (recordsInfo.isNotEmpty) Text(recordsInfo, style: const TextStyle(color: Color(0xFF38BDF8), fontSize: 11, fontWeight: FontWeight.bold)),
+                            if (homeForm.isNotEmpty || awayForm.isNotEmpty) ...[
+                              const SizedBox(height: 8),
+                              Wrap(spacing: 12, runSpacing: 6, alignment: WrapAlignment.center, children: [
+                                _formBadges('المضيف', homeForm),
+                                _formBadges('الضيف', awayForm),
+                              ]),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ),
                   if (trapAlert.isNotEmpty)
                     Container(
                       margin: const EdgeInsets.only(bottom: 10),
@@ -822,6 +956,7 @@ class _MatchAnalysisScreenState extends State<MatchAnalysisScreen> {
                       ]),
                     ),
                   ),
+
                   const SizedBox(height: 10),
                   Card(
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
@@ -838,7 +973,7 @@ class _MatchAnalysisScreenState extends State<MatchAnalysisScreen> {
                         const Divider(height: 18),
                         Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [const Text('البطاقات المتوقعة'), Text('${expectedCards.toStringAsFixed(1)} (${expectedCards >= 3.5 ? '+3.5' : '-3.5'})', style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.orangeAccent))]),
                         const Divider(height: 18),
-                        Text(halfTimeInsight, style: const TextStyle(fontSize: 12, color: Colors.white70)),
+                        Text(liveInsight, style: const TextStyle(fontSize: 12, color: Colors.white70)),
                       ]),
                     ),
                   ),
@@ -875,8 +1010,9 @@ class _MatchAnalysisScreenState extends State<MatchAnalysisScreen> {
 
 class HistoryScreen extends StatelessWidget {
   final List<dynamic> history;
-  final int adjustmentsCount;
-  const HistoryScreen({super.key, required this.history, required this.adjustmentsCount});
+  final Map<String, dynamic> teamWeights;
+  const HistoryScreen({super.key, required this.history, required this.teamWeights});
+
   @override
   Widget build(BuildContext context) {
     final completed = history.where((h) => h['learned'] == true).toList();
@@ -887,12 +1023,61 @@ class HistoryScreen extends StatelessWidget {
       if (parts.length == 2 && ((pH > pA && parts[0] > parts[1]) || (pH < pA && parts[0] < parts[1]) || (pH == pA && parts[0] == parts[1]))) correctWinners++;
     }
     final accuracy = completed.isEmpty ? 0.0 : (correctWinners / completed.length) * 100;
+    final learnedTeams = teamWeights.values.toList();
+
     return Scaffold(
-      appBar: AppBar(title: const Text('جدول تقييم التوقعات 📊'), backgroundColor: const Color(0xFF0B1222)),
+      appBar: AppBar(title: const Text('جدول التقييم والتعلم الذاتي 📊'), backgroundColor: const Color(0xFF0B1222)),
       body: Column(
         children: [
-          Container(width: double.infinity, margin: const EdgeInsets.all(12), padding: const EdgeInsets.all(16), decoration: BoxDecoration(color: const Color(0xFF111A2E), borderRadius: BorderRadius.circular(14)), child: Column(children: [Text('نسبة دقة التوقعات: ${accuracy.toStringAsFixed(1)}%', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Color(0xFF10B981))), const SizedBox(height: 6), Text('عدد الفرق المتعلمة: $adjustmentsCount | المباريات المقيمة: ${completed.length}', style: const TextStyle(color: Colors.grey))])),
-          Expanded(child: history.isEmpty ? const Center(child: Text('لا توجد توقعات محفوظة بعد.')) : ListView.builder(padding: const EdgeInsets.symmetric(horizontal: 12), itemCount: history.length, itemBuilder: (context, index) { final item = history[history.length - 1 - index]; return Card(child: ListTile(title: Text(item['match'], style: const TextStyle(fontWeight: FontWeight.bold)), subtitle: Text('التوقع: ${(item['predHome'] as num).round()} - ${(item['predAway'] as num).round()}  |  الفعلي: ${item['actual']}'), trailing: Icon(item['learned'] == true ? Icons.check_circle : Icons.hourglass_bottom, color: item['learned'] == true ? const Color(0xFF10B981) : Colors.amber))); })),
+          Container(
+            width: double.infinity,
+            margin: const EdgeInsets.all(12),
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(color: const Color(0xFF111A2E), borderRadius: BorderRadius.circular(14)),
+            child: Column(children: [
+              Text('نسبة دقة التوقعات: ${accuracy.toStringAsFixed(1)}%', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Color(0xFF10B981))),
+              const SizedBox(height: 6),
+              Text('الفرق المتعلمة: ${learnedTeams.length} | المباريات المقيمة: ${completed.length}', style: const TextStyle(color: Colors.grey)),
+            ]),
+          ),
+          if (learnedTeams.isNotEmpty)
+            SizedBox(
+              height: 44,
+              child: ListView.builder(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                itemCount: learnedTeams.length,
+                itemBuilder: (ctx, i) {
+                  final t = learnedTeams[i];
+                  final att = (((t['att'] as num).toDouble() - 1.0) * 100).toStringAsFixed(0);
+                  final def = (((t['def'] as num).toDouble() - 1.0) * 100).toStringAsFixed(0);
+                  return Container(
+                    margin: const EdgeInsets.only(left: 8),
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    decoration: BoxDecoration(color: const Color(0xFF1E293B), borderRadius: BorderRadius.circular(10), border: Border.all(color: const Color(0xFF10B981).withOpacity(0.4))),
+                    child: Center(child: Text('${t['name']}: هجوم $att% | دفاع $def%', style: const TextStyle(fontSize: 11, color: Colors.white))),
+                  );
+                },
+              ),
+            ),
+          Expanded(
+            child: history.isEmpty
+                ? const Center(child: Text('لا توجد توقعات محفوظة بعد.'))
+                : ListView.builder(
+                    padding: const EdgeInsets.all(12),
+                    itemCount: history.length,
+                    itemBuilder: (context, index) {
+                      final item = history[history.length - 1 - index];
+                      return Card(
+                        child: ListTile(
+                          title: Text(item['match'], style: const TextStyle(fontWeight: FontWeight.bold)),
+                          subtitle: Text('التوقع: ${(item['predHome'] as num).round()} - ${(item['predAway'] as num).round()}  |  الفعلي: ${item['actual']}'),
+                          trailing: Icon(item['learned'] == true ? Icons.check_circle : Icons.hourglass_bottom, color: item['learned'] == true ? const Color(0xFF10B981) : Colors.amber),
+                        ),
+                      );
+                    },
+                  ),
+          ),
         ],
       ),
     );
