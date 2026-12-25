@@ -18,8 +18,42 @@ DateTime nowSyria() {
 }
 
 // Worker يعتمد على ESPN ولا يحتاج مفتاح API-Football.
+const Duration kNetTimeout = Duration(seconds: 25);
+const Duration kAiTimeout = Duration(seconds: 60);
+
+// حالات المباراة: منتهية ومباشرة (تشمل الوقت الإضافي وركلات الترجيح).
+const Set<String> kFinishedStatuses = {'FT', 'AET', 'PEN'};
+const Set<String> kLiveStatuses = {
+  '1H', '2H', 'HT', 'ET', 'BT', 'P', 'LIVE', 'INT',
+};
+
 Future<http.Response> cfGet(String path, String apiKey) async {
-  return await http.get(Uri.parse('$apiBase$path'));
+  return await http
+      .get(Uri.parse('$apiBase$path'))
+      .timeout(kNetTimeout);
+}
+
+// طلب موحّد لـ Gemini عبر الـ Worker (بدل تكراره في شاشتين).
+Future<http.Response> geminiPost(String key, String text) {
+  return http
+      .post(
+        Uri.parse(geminiBase),
+        headers: {'Content-Type': 'application/json'},
+        body: json.encode({
+          'apiKey': key,
+          'request': {
+            'contents': [
+              {
+                'role': 'user',
+                'parts': [
+                  {'text': text}
+                ]
+              }
+            ]
+          }
+        }),
+      )
+      .timeout(kAiTimeout);
 }
 
 dynamic safeDecode(String? value, dynamic fallback) {
@@ -29,6 +63,72 @@ dynamic safeDecode(String? value, dynamic fallback) {
   } catch (_) {
     return fallback;
   }
+}
+
+// ثوابت التعلم الذاتي.
+const double kLearnRate = 0.05;
+const double kWeightMin = 0.65;
+const double kWeightMax = 1.50;
+// فارق أقل من هذا (بالأهداف) يُعامل كتعادل متوقع.
+const double kDrawBand = 0.3;
+
+// يعيد الهدف كعدد صحيح غير سالب، أو null إذا كان مفقوداً أو غير صالح.
+int? readGoal(dynamic goals, String side) {
+  if (goals is! Map) return null;
+  final v = goals[side];
+  if (v is! num) return null;
+  final d = v.toDouble();
+  if (!d.isFinite || d < 0 || d != d.truncateToDouble()) return null;
+  return d.toInt();
+}
+
+// يعيد قيمة توقع صالحة (رقم حقيقي غير سالب)، أو null.
+double? validNonNegative(dynamic v) {
+  if (v is! num) return null;
+  final d = v.toDouble();
+  return d.isFinite && d >= 0 ? d : null;
+}
+
+// إدخال الوزن صالح فقط إذا كان فيه att و def رقمين منتهيين.
+bool isValidWeightEntry(dynamic e) {
+  if (e is! Map) return false;
+  final att = e['att'];
+  final def = e['def'];
+  return att is num && att.isFinite && def is num && def.isFinite;
+}
+
+// وزن للعرض والتوقع: الإدخال الغائب أو التالف يعطي 1.0 (محايد) دون تعديل التخزين.
+double weightOf(dynamic entry, String key) {
+  if (entry is! Map) return 1.0;
+  final v = entry[key];
+  if (v is! num) return 1.0;
+  final d = v.toDouble();
+  return d.isFinite ? d : 1.0;
+}
+
+double nudgeWeight(double current, double delta) {
+  final next = current + delta * kLearnRate;
+  if (!next.isFinite) return current;
+  return next.clamp(kWeightMin, kWeightMax).toDouble();
+}
+
+int predictedOutcome(double h, double a) {
+  final d = h - a;
+  if (d > kDrawBand) return 1;
+  if (d < -kDrawBand) return -1;
+  return 0;
+}
+
+int actualOutcome(int h, int a) => h > a ? 1 : (h < a ? -1 : 0);
+
+final RegExp _scoreRe = RegExp(r'^\s*(\d+)\s*-\s*(\d+)\s*$');
+
+// يقرأ "2 - 1" إلى [2, 1]، ويعيد null لأي صيغة أخرى.
+List<int>? parseActualScore(dynamic v) {
+  if (v is! String) return null;
+  final m = _scoreRe.firstMatch(v);
+  if (m == null) return null;
+  return [int.parse(m.group(1)!), int.parse(m.group(2)!)];
 }
 
 void main() => runApp(const ProFootballApp());
@@ -108,8 +208,13 @@ class _HomeScreenState extends State<HomeScreen> {
       footballApiKey = prefs.getString('football_api_key') ?? '';
       geminiApiKey = prefs.getString('gemini_api_key') ?? '';
 
+      // القيم تُحمّل كما هي (حتى التالف منها) ولا تُعدَّل أو تُحذف من التخزين.
       teamWeights = loadedWeights is Map
-          ? Map<String, dynamic>.from(loadedWeights)
+          ? Map<String, dynamic>.fromEntries(
+              loadedWeights.entries.map(
+                (e) => MapEntry(e.key.toString(), e.value),
+              ),
+            )
           : <String, dynamic>{};
 
       savedHistory = loadedHistory is List
@@ -185,7 +290,10 @@ class _HomeScreenState extends State<HomeScreen> {
           json.encode(fetched),
         );
 
-        await _selfLearnDual(fetched);
+        // فشل التعلم لا يجب أن يمنع عرض المباريات.
+        try {
+          await _selfLearnDual(fetched);
+        } catch (_) {}
 
         if (!mounted) return;
 
@@ -216,82 +324,100 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
+  // يتعلم فقط من مباراة منتهية لها توقع محفوظ ونتيجة صالحة.
+  // أي بيانات ناقصة أو غير صالحة تُتجاهل ولا تُكتب مكان القيمة المفقودة.
   Future<void> _selfLearnDual(List<dynamic> fetchedMatches) async {
     final prefs = await SharedPreferences.getInstance();
 
     bool updated = false;
 
-    for (var m in fetchedMatches) {
-      if (m['fixture']['status']['short'] == 'FT') {
-        final actualH = (m['goals']['home'] ?? 0).toDouble();
-        final actualA = (m['goals']['away'] ?? 0).toDouble();
+    for (final m in fetchedMatches) {
+      if (m is! Map) continue;
 
-        final homeId = m['teams']['home']['id'].toString();
-        final awayId = m['teams']['away']['id'].toString();
+      final fixture = m['fixture'];
+      final teams = m['teams'];
+      if (fixture is! Map || teams is! Map) continue;
 
-        final homeName = m['teams']['home']['name'].toString();
-        final awayName = m['teams']['away']['name'].toString();
-
-        final id = m['fixture']['id'].toString();
-
-        final idx = savedHistory.indexWhere(
-          (h) => h['id'] == id && h['learned'] == false,
-        );
-
-        if (idx != -1) {
-          final predH =
-              (savedHistory[idx]['predHome'] as num).toDouble();
-
-          final predA =
-              (savedHistory[idx]['predAway'] as num).toDouble();
-
-          final hData = Map<String, dynamic>.from(
-            teamWeights[homeId] ?? {
-              'name': homeName,
-              'att': 1.0,
-              'def': 1.0,
-            },
-          );
-
-          final aData = Map<String, dynamic>.from(
-            teamWeights[awayId] ?? {
-              'name': awayName,
-              'att': 1.0,
-              'def': 1.0,
-            },
-          );
-
-          hData['att'] = (
-            (hData['att'] as num).toDouble() +
-            ((actualH - predH) * 0.05)
-          ).clamp(0.65, 1.50);
-
-          hData['def'] = (
-            (hData['def'] as num).toDouble() +
-            ((actualA - predA) * 0.05)
-          ).clamp(0.65, 1.50);
-
-          aData['att'] = (
-            (aData['att'] as num).toDouble() +
-            ((actualA - predA) * 0.05)
-          ).clamp(0.65, 1.50);
-
-          aData['def'] = (
-            (aData['def'] as num).toDouble() +
-            ((actualH - predH) * 0.05)
-          ).clamp(0.65, 1.50);
-
-          teamWeights[homeId] = hData;
-          teamWeights[awayId] = aData;
-
-          savedHistory[idx]['learned'] = true;
-
-          savedHistory[idx]['actual'] =
-              '${actualH.toInt()} - ${actualA.toInt()}';
-
-          updated = true;
-        }
+      final status = fixture['status'];
+      if (status is! Map || !kFinishedStatuses.contains(status['short'])) {
+        continue;
       }
+
+      final id = fixture['id']?.toString();
+      final homeRaw = teams['home'];
+      final awayRaw = teams['away'];
+      if (id == null || homeRaw is! Map || awayRaw is! Map) continue;
+
+      final homeId = homeRaw['id']?.toString();
+      final awayId = awayRaw['id']?.toString();
+      if (homeId == null || awayId == null || homeId == awayId) continue;
+
+      // نتيجة ناقصة أو غير صالحة: لا نتعلم منها.
+      final actualH = readGoal(m['goals'], 'home');
+      final actualA = readGoal(m['goals'], 'away');
+      if (actualH == null || actualA == null) continue;
+
+      // المباراة تُتعلَّم مرة واحدة فقط، حتى لو وُجد لها سجل مكرر.
+      final alreadyLearned = savedHistory.any(
+        (h) => h is Map && h['id']?.toString() == id && h['learned'] == true,
+      );
+      if (alreadyLearned) continue;
+
+      final idx = savedHistory.indexWhere(
+        (h) => h is Map && h['id']?.toString() == id && h['learned'] == false,
+      );
+      if (idx == -1) continue;
+
+      final record = savedHistory[idx] as Map;
+
+      // توقع ناقص أو غير صالح: نتجاهل السجل بدل تصفيره.
+      final predH = validNonNegative(record['predHome']);
+      final predA = validNonNegative(record['predAway']);
+      if (predH == null || predA == null) continue;
+
+      // إدخال أوزان تالف: نتجاهل المباراة ولا نكتب فوقه.
+      final hRaw = teamWeights[homeId];
+      final aRaw = teamWeights[awayId];
+      if ((hRaw != null && !isValidWeightEntry(hRaw)) ||
+          (aRaw != null && !isValidWeightEntry(aRaw))) {
+        continue;
+      }
+
+      final hData = Map<String, dynamic>.from(
+        hRaw ??
+            {
+              'name': homeRaw['name']?.toString() ?? homeId,
+              'att': 1.0,
+              'def': 1.0,
+            },
+      );
+
+      final aData = Map<String, dynamic>.from(
+        aRaw ??
+            {
+              'name': awayRaw['name']?.toString() ?? awayId,
+              'att': 1.0,
+              'def': 1.0,
+            },
+      );
+
+      final hAtt = (hData['att'] as num).toDouble();
+      final hDef = (hData['def'] as num).toDouble();
+      final aAtt = (aData['att'] as num).toDouble();
+      final aDef = (aData['def'] as num).toDouble();
+
+      hData['att'] = nudgeWeight(hAtt, actualH - predH);
+      hData['def'] = nudgeWeight(hDef, actualA - predA);
+      aData['att'] = nudgeWeight(aAtt, actualA - predA);
+      aData['def'] = nudgeWeight(aDef, actualH - predH);
+
+      teamWeights[homeId] = hData;
+      teamWeights[awayId] = aData;
+
+      record['learned'] = true;
+      record['actual'] = '$actualH - $actualA';
+
+      updated = true;
     }
 
     if (updated) {
@@ -306,7 +432,8 @@ class _HomeScreenState extends State<HomeScreen> {
       );
     }
   }
-    List<dynamic> get _tabMatchesOnly {
+
+  List<dynamic> get _tabMatchesOnly {
     final now = nowSyria();
     final todayDate = DateTime(now.year, now.month, now.day);
     final tomorrowDate = todayDate.add(const Duration(days: 1));
@@ -315,8 +442,8 @@ class _HomeScreenState extends State<HomeScreen> {
     return allMatches.where((m) {
       final status = m['fixture']['status']['short'];
 
-      if (selectedTab == 3) return status == 'FT';
-      if (status == 'FT') return false;
+      if (selectedTab == 3) return kFinishedStatuses.contains(status);
+      if (kFinishedStatuses.contains(status)) return false;
 
       final mTime = toSyriaTime(m['fixture']['date']);
       final mDate = DateTime(mTime.year, mTime.month, mTime.day);
@@ -371,14 +498,21 @@ class _HomeScreenState extends State<HomeScreen> {
     String dateStr,
     String status,
     dynamic goals,
-    int elapsed,
+    num elapsed,
   ) {
-    if (status == 'FT') {
-      return 'انتهت: ${goals['home']} - ${goals['away']}';
+    final gh = goals?['home'] ?? '-';
+    final ga = goals?['away'] ?? '-';
+
+    if (kFinishedStatuses.contains(status)) {
+      return 'انتهت: $gh - $ga';
     }
 
-    if (['1H', '2H', 'HT', 'ET', 'P', 'LIVE'].contains(status)) {
-      return 'مباشر ($elapsedد): ${goals['home']} - ${goals['away']} 🔴';
+    if (const ['PST', 'SUSP', 'ABD', 'CANC'].contains(status)) {
+      return 'مؤجلة أو ملغاة';
+    }
+
+    if (kLiveStatuses.contains(status)) {
+      return 'مباشر (${elapsed}د): $gh - $ga 🔴';
     }
 
     final diff = toSyriaTime(dateStr).difference(nowSyria());
@@ -498,13 +632,13 @@ class _HomeScreenState extends State<HomeScreen> {
         }
 
         final hAtt =
-            (teamWeights[hId]?['att'] as num?)?.toDouble() ?? 1.0;
+            weightOf(teamWeights[hId], 'att');
         final hDef =
-            (teamWeights[hId]?['def'] as num?)?.toDouble() ?? 1.0;
+            weightOf(teamWeights[hId], 'def');
         final aAtt =
-            (teamWeights[aId]?['att'] as num?)?.toDouble() ?? 1.0;
+            weightOf(teamWeights[aId], 'att');
         final aDef =
-            (teamWeights[aId]?['def'] as num?)?.toDouble() ?? 1.0;
+            weightOf(teamWeights[aId], 'def');
 
         final expH = (hGf * hAtt + aGa * aDef) / 2.0;
         final expA = (aGf * aAtt + hGa * hDef) / 2.0;
@@ -1204,25 +1338,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     });
 
     try {
-      final res = await http.post(
-        Uri.parse(geminiBase),
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: json.encode({
-          'apiKey': key,
-          'request': {
-            'contents': [
-              {
-                'role': 'user',
-                'parts': [
-                  {'text': 'رد بكلمة OK فقط'}
-                ]
-              }
-            ]
-          }
-        }),
-      );
+      final res = await geminiPost(key, 'رد بكلمة OK فقط');
 
       if (res.statusCode == 200) {
         if (!mounted) return;
@@ -1449,7 +1565,8 @@ class _MatchAnalysisScreenState extends State<MatchAnalysisScreen> {
     final status = widget.match['fixture']['status']['short'];
 
     final elapsed =
-        (widget.match['fixture']['status']['elapsed'] ?? 45) as int;
+        ((widget.match['fixture']['status']['elapsed'] as num?) ?? 45)
+            .toInt();
 
     double? hGf;
     double? hGa;
@@ -1541,6 +1658,27 @@ class _MatchAnalysisScreenState extends State<MatchAnalysisScreen> {
       // تبقى البيانات غير متاحة بدلاً من اختلاق معدلات أهداف.
     }
 
+    // في المباراة الجارية لا نستبدل الدقيقة أو الأهداف المفقودة بقيم افتراضية.
+    final rawGoals = widget.match['goals'];
+    final liveWithoutData = kLiveStatuses.contains(status) &&
+        !(rawGoals is Map &&
+            rawGoals['home'] is num &&
+            rawGoals['away'] is num &&
+            widget.match['fixture']['status']['elapsed'] is num);
+
+    if (liveWithoutData) {
+      if (!mounted) return;
+
+      setState(() {
+        analysisDataAvailable = false;
+        loadingDetails = false;
+        trapAlert =
+            'بيانات النتيجة أو دقيقة المباراة غير مكتملة حالياً. لن نعرض توقعات.';
+      });
+
+      return;
+    }
+
     final validStats = [
       hGf,
       hGa,
@@ -1567,40 +1705,42 @@ class _MatchAnalysisScreenState extends State<MatchAnalysisScreen> {
     analysisDataAvailable = true;
 
     final homeAttack =
-        (widget.teamWeights[homeId]?['att'] as num?)?.toDouble() ?? 1.0;
+        weightOf(widget.teamWeights[homeId], 'att');
 
     final homeDefense =
-        (widget.teamWeights[homeId]?['def'] as num?)?.toDouble() ?? 1.0;
+        weightOf(widget.teamWeights[homeId], 'def');
 
     final awayAttack =
-        (widget.teamWeights[awayId]?['att'] as num?)?.toDouble() ?? 1.0;
+        weightOf(widget.teamWeights[awayId], 'att');
 
     final awayDefense =
-        (widget.teamWeights[awayId]?['def'] as num?)?.toDouble() ?? 1.0;
+        weightOf(widget.teamWeights[awayId], 'def');
 
     expHomeGoals =
         ((hGf! * homeAttack + aGa! * awayDefense) / 2.0)
-            .clamp(0.0, 6.0);
+            .clamp(0.0, 6.0)
+            .toDouble();
 
     expAwayGoals =
         ((aGf! * awayAttack + hGa! * homeDefense) / 2.0)
-            .clamp(0.0, 6.0);
+            .clamp(0.0, 6.0)
+            .toDouble();
 
     double calcHomeLambda = expHomeGoals;
     double calcAwayLambda = expAwayGoals;
 
-    int curH = (widget.match['goals']['home'] ?? 0) as int;
-    int curA = (widget.match['goals']['away'] ?? 0) as int;
+    int curH = ((widget.match['goals']?['home'] as num?) ?? 0).toInt();
+    int curA = ((widget.match['goals']?['away'] as num?) ?? 0).toInt();
 
-    if (['1H', '2H', 'HT', 'ET', 'P', 'LIVE'].contains(status)) {
+    if (kLiveStatuses.contains(status)) {
       final remRatio =
           ((90 - elapsed).clamp(5, 90)) / 90.0;
 
       calcHomeLambda =
-          (expHomeGoals * remRatio).clamp(0.0, 6.0);
+          (expHomeGoals * remRatio).clamp(0.0, 6.0).toDouble();
 
       calcAwayLambda =
-          (expAwayGoals * remRatio).clamp(0.0, 6.0);
+          (expAwayGoals * remRatio).clamp(0.0, 6.0).toDouble();
 
       final probMoreGoal =
           (1 - exp(-(calcHomeLambda + calcAwayLambda))) * 100;
@@ -1706,7 +1846,7 @@ class _MatchAnalysisScreenState extends State<MatchAnalysisScreen> {
             ? 'أعلى احتمال: التعادل'
             : 'أعلى احتمال: فوز $awayName';
 
-    valuePick = safePick;
+    valuePick = 'غير متاح: لا تتوفر احتمالات السوق';
 
     // لا نخلط احتمالات السوق مع احتمالات النموذج.
     // المقارنة متاحة فقط عند توفر الاحتمالات الثلاثة.
@@ -1717,6 +1857,21 @@ class _MatchAnalysisScreenState extends State<MatchAnalysisScreen> {
         final normalizedH = marketH / marketTotal * 100;
         final normalizedD = marketD / marketTotal * 100;
         final normalizedA = marketA / marketTotal * 100;
+
+        final edges = <String, double>{
+          'فوز $homeName': homeWinProb - normalizedH,
+          'التعادل': drawProb - normalizedD,
+          'فوز $awayName': awayWinProb - normalizedA,
+        };
+
+        final bestEdge = edges.entries.reduce(
+          (a, b) => a.value >= b.value ? a : b,
+        );
+
+        valuePick = bestEdge.value >= 5
+            ? 'قيمة: ${bestEdge.key} '
+                '(+${bestEdge.value.toStringAsFixed(1)}% عن السوق)'
+            : 'لا توجد قيمة واضحة مقارنة بالسوق';
 
         if ((normalizedH - homeWinProb).abs() > 18 ||
             (normalizedD - drawProb).abs() > 18 ||
@@ -1736,7 +1891,7 @@ class _MatchAnalysisScreenState extends State<MatchAnalysisScreen> {
 
     if (hist is List &&
         !hist.any(
-          (item) => item['id'] == fixtureId.toString(),
+          (item) => item is Map && item['id']?.toString() == fixtureId.toString(),
         )) {
       hist.add({
         'id': fixtureId.toString(),
@@ -1799,31 +1954,15 @@ class _MatchAnalysisScreenState extends State<MatchAnalysisScreen> {
     try {
       final key = widget.geminiApiKey.trim();
 
-      final res = await http.post(
-        Uri.parse(geminiBase),
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: json.encode({
-          'apiKey': key,
-          'request': {
-            'contents': [
-              {
-                'role': 'user',
-                'parts': [
-                  {'text': prompt}
-                ]
-              }
-            ]
-          }
-        }),
-      );
+      final res = await geminiPost(key, prompt);
 
       final data = safeDecode(res.body, {});
+      final Map<String, dynamic> dataMap =
+          data is Map<String, dynamic> ? data : {};
 
       if (res.statusCode == 200) {
         final rawText =
-            data['candidates']?[0]?['content']?['parts']?[0]?['text']
+            dataMap['candidates']?[0]?['content']?['parts']?[0]?['text']
                     ?.toString() ??
                 'لم يصل رد من المحلل.';
 
@@ -1839,7 +1978,7 @@ class _MatchAnalysisScreenState extends State<MatchAnalysisScreen> {
         setState(() {
           aiPunditAnalysis =
               'خطأ (${res.statusCode}): '
-              '${data['error']?['message'] ?? res.body}';
+              '${dataMap['error']?['message'] ?? res.body}';
           loadingAi  =  false;
         });
       }
@@ -1880,7 +2019,7 @@ class _MatchAnalysisScreenState extends State<MatchAnalysisScreen> {
           ClipRRect(
             borderRadius: BorderRadius.circular(6),
             child: LinearProgressIndicator(
-              value: (val / 100).clamp(0.0, 1.0),
+              value: (val / 100).clamp(0.0, 1.0).toDouble(),
               minHeight: 8,
               backgroundColor: Colors.white10,
               valueColor: AlwaysStoppedAnimation<Color>(color),
@@ -1896,7 +2035,12 @@ class _MatchAnalysisScreenState extends State<MatchAnalysisScreen> {
       return const SizedBox.shrink();
     }
 
-    final parts = formStr.split('-');
+    final parts = (formStr.contains('-')
+            ? formStr.split('-')
+            : formStr.split(''))
+        .map((e) => e.trim())
+        .where((e) => e.isNotEmpty)
+        .toList();
 
     return Row(
       mainAxisSize: MainAxisSize.min,
@@ -1936,7 +2080,7 @@ class _MatchAnalysisScreenState extends State<MatchAnalysisScreen> {
       ],
     );
   }
-    @override
+  @override
   Widget build(BuildContext context) {
     final home = widget.match['teams']['home']['name'];
     final away = widget.match['teams']['away']['name'];
@@ -2405,47 +2549,44 @@ class HistoryScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final completed =
-        history.where((h) => h['learned'] == true).toList();
-
+    // نحسب الدقة فقط من السجلات المكتملة التي لها توقع ونتيجة فعلية صالحان.
+    // كل مباراة تُحسب مرة واحدة فقط حسب معرّفها.
+    final countedIds = <String>{};
+    int evaluated = 0;
     int correctWinners = 0;
 
-    for (final item in completed) {
-      final predHome =
-          (item['predHome'] as num?)?.round();
-      final predAway =
-          (item['predAway'] as num?)?.round();
+    for (final item in history) {
+      if (item is! Map || item['learned'] != true) continue;
 
-      final parts = item['actual']
-          .toString()
-          .split('-')
-          .map((e) => int.tryParse(e.trim()))
-          .toList();
+      final id = item['id']?.toString();
+      final predHome = validNonNegative(item['predHome']);
+      final predAway = validNonNegative(item['predAway']);
+      final actual = parseActualScore(item['actual']);
 
-      if (predHome != null &&
-          predAway != null &&
-          parts.length == 2 &&
-          parts[0] != null &&
-          parts[1] != null) {
-        final actualHome = parts[0]!;
-        final actualAway = parts[1]!;
+      if (id == null ||
+          predHome == null ||
+          predAway == null ||
+          actual == null) {
+        continue;
+      }
 
-        if ((predHome > predAway &&
-                actualHome > actualAway) ||
-            (predHome < predAway &&
-                actualHome < actualAway) ||
-            (predHome == predAway &&
-                actualHome == actualAway)) {
-          correctWinners++;
-        }
+      if (!countedIds.add(id)) continue;
+
+      evaluated++;
+
+      if (predictedOutcome(predHome, predAway) ==
+          actualOutcome(actual[0], actual[1])) {
+        correctWinners++;
       }
     }
 
-    final accuracy = completed.isEmpty
-        ? 0.0
-        : (correctWinners / completed.length) * 100;
+    final accuracy =
+        evaluated == 0 ? 0.0 : (correctWinners / evaluated) * 100;
 
-    final learnedTeams = teamWeights.values.toList();
+    // السجلات وإدخالات الفرق غير الصالحة (غير Map) تُتجاوز في العرض فقط،
+    // ولا تُحذف من التخزين.
+    final validHistory = history.where((h) => h is Map).toList();
+    final learnedTeams = teamWeights.values.where((t) => t is Map).toList();
 
     return Scaffold(
       appBar: AppBar(
@@ -2475,7 +2616,7 @@ class HistoryScreen extends StatelessWidget {
                 const SizedBox(height: 6),
                 Text(
                   'الفرق المتعلمة: ${learnedTeams.length} | '
-                  'المباريات المقيمة: ${completed.length}',
+                  'المباريات المقيمة: $evaluated',
                   style: const TextStyle(color: Colors.grey),
                 ),
               ],
@@ -2492,11 +2633,14 @@ class HistoryScreen extends StatelessWidget {
                 itemCount: learnedTeams.length,
                 itemBuilder: (ctx, i) {
                   final team = learnedTeams[i];
+                  final teamName = team['name'] is String
+                      ? team['name'] as String
+                      : 'فريق';
 
                   final attValue =
-                      (team['att'] as num?)?.toDouble() ?? 1.0;
+                      weightOf(team, 'att');
                   final defValue =
-                      (team['def'] as num?)?.toDouble() ?? 1.0;
+                      weightOf(team, 'def');
 
                   final att =
                       ((attValue - 1.0) * 100).toStringAsFixed(0);
@@ -2517,7 +2661,7 @@ class HistoryScreen extends StatelessWidget {
                     ),
                     child: Center(
                       child: Text(
-                        '${team['name'] ?? 'فريق'}: '
+                        '$teamName: '
                         'هجوم $att% | دفاع $def%',
                         style: const TextStyle(
                           fontSize: 11,
@@ -2531,21 +2675,29 @@ class HistoryScreen extends StatelessWidget {
             ),
 
           Expanded(
-            child: history.isEmpty
+            child: validHistory.isEmpty
                 ? const Center(
                     child: Text('لا توجد توقعات محفوظة بعد.'),
                   )
                 : ListView.builder(
                     padding: const EdgeInsets.all(12),
-                    itemCount: history.length,
+                    itemCount: validHistory.length,
                     itemBuilder: (context, index) {
                       final item =
-                          history[history.length - 1 - index];
+                          validHistory[validHistory.length - 1 - index]
+                              as Map;
 
-                      final predHome =
-                          (item['predHome'] as num?)?.round() ?? 0;
-                      final predAway =
-                          (item['predAway'] as num?)?.round() ?? 0;
+                      // قيمة التوقع المفقودة تظهر "-" ولا تُعرض كصفر.
+                      final predHomeVal =
+                          validNonNegative(item['predHome']);
+                      final predAwayVal =
+                          validNonNegative(item['predAway']);
+                      final predHome = predHomeVal == null
+                          ? '-'
+                          : predHomeVal.round().toString();
+                      final predAway = predAwayVal == null
+                          ? '-'
+                          : predAwayVal.round().toString();
 
                       return Card(
                         child: ListTile(
