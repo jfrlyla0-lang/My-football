@@ -118,48 +118,49 @@ jobs:
         run: |
           set -euo pipefail
 
-          if [ -f android/app/build.gradle.kts ]; then
-            cat >> android/app/build.gradle.kts <<'EOF'
+          python3 - <<'PY'
+          from pathlib import Path
 
-          android {
+          path = Path("android/app/build.gradle.kts")
+          if not path.exists():
+              raise SystemExit("Android Kotlin Gradle file not found")
+
+          content = path.read_text()
+
+          if 'signingConfigs.create("release")' in content or 'create("release")' in content:
+              raise SystemExit("Release signing config already exists; refusing to duplicate it")
+
+          marker = "    buildTypes {"
+          if marker not in content:
+              raise SystemExit("Could not find buildTypes block in Gradle file")
+
+          signing = '''
               signingConfigs {
                   create("release") {
                       storeFile = file(System.getenv("KEYSTORE_FILE")!!)
-                      storePassword = System.getenv("SIGNING_STORE_PASSWORD")
-                      keyAlias = System.getenv("SIGNING_KEY_ALIAS")
-                      keyPassword = System.getenv("SIGNING_KEY_PASSWORD")
+                      storePassword = System.getenv("SIGNING_STORE_PASSWORD")!!
+                      keyAlias = System.getenv("SIGNING_KEY_ALIAS")!!
+                      keyPassword = System.getenv("SIGNING_KEY_PASSWORD")!!
                   }
               }
-              buildTypes {
-                  getByName("release") {
-                      signingConfig = signingConfigs.getByName("release")
-                  }
-              }
-          }
-          EOF
-          elif [ -f android/app/build.gradle ]; then
-            cat >> android/app/build.gradle <<'EOF'
 
-          android {
-              signingConfigs {
-                  release {
-                      storeFile file(System.getenv("KEYSTORE_FILE"))
-                      storePassword System.getenv("SIGNING_STORE_PASSWORD")
-                      keyAlias System.getenv("SIGNING_KEY_ALIAS")
-                      keyPassword System.getenv("SIGNING_KEY_PASSWORD")
-                  }
-              }
-              buildTypes {
-                  release {
-                      signingConfig signingConfigs.release
-                  }
-              }
-          }
-          EOF
-          else
-            echo "::error::Android Gradle file not found"
-            exit 1
-          fi
+          '''
+
+          content = content.replace(marker, signing + marker, 1)
+
+          debug_line = 'signingConfig = signingConfigs.getByName("debug")'
+          if debug_line not in content:
+              raise SystemExit("Could not find the default debug signing line")
+
+          content = content.replace(
+              debug_line,
+              'signingConfig = signingConfigs.getByName("release")',
+              1
+          )
+
+          path.write_text(content)
+          print("Release signing configured successfully")
+          PY
 
       - name: Set Android app name
         run: |
