@@ -28,6 +28,9 @@ jobs:
       - name: Create Android project structure
         run: flutter create --platforms=android .
 
+      - name: Remove generated template widget test
+        run: rm -f test/widget_test.dart
+
       - name: Set Android app display name
         run: |
           MANIFEST=android/app/src/main/AndroidManifest.xml
