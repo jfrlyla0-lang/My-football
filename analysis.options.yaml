@@ -1,0 +1,5 @@
+# إعدادات التحليل: بسيطة بدون الاعتماد على flutter_lints.
+analyzer:
+  exclude:
+    - build/**
+    
