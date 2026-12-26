@@ -4,43 +4,145 @@ on:
   push:
     branches: [ main, master ]
   workflow_dispatch:
+    inputs:
+      mode:
+        description: "Choose action"
+        required: true
+        type: choice
+        options:
+          - build
+          - generate-signing-key
+        default: build
 
 permissions:
   contents: read
 
-concurrency:
-  group: build-apk-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
-  build:
+  generate-signing-key:
+    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'generate-signing-key'
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    steps:
+      - name: Generate permanent signing key
+        run: |
+          STORE_PASSWORD="$(openssl rand -hex 24)"
+          KEY_PASSWORD="$(openssl rand -hex 24)"
+          KEY_ALIAS="jaafar-release"
+          KEYSTORE_PATH="$RUNNER_TEMP/jaafar-release.jks"
+
+          keytool -genkeypair -v \
+            -keystore "$KEYSTORE_PATH" \
+            -storetype JKS \
+            -storepass "$STORE_PASSWORD" \
+            -keypass "$KEY_PASSWORD" \
+            -alias "$KEY_ALIAS" \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000 \
+            -dname "CN=jaafar.l, OU=Android, O=jaafar.l, L=Unknown, ST=Unknown, C=SY"
+
+          base64 -w 0 "$KEYSTORE_PATH" > KEYSTORE_BASE64.txt
+
+          printf "SIGNING_STORE_PASSWORD=%s\nSIGNING_KEY_PASSWORD=%s\nSIGNING_KEY_ALIAS=%s\n" \
+            "$STORE_PASSWORD" "$KEY_PASSWORD" "$KEY_ALIAS" > GITHUB_SECRETS.txt
+
+      - name: Upload signing setup
+        uses: actions/upload-artifact@v4
+        with:
+          name: signing-key-setup
+          path: |
+            KEYSTORE_BASE64.txt
+            GITHUB_SECRETS.txt
+          retention-days: 1
+
+  build:
+    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'build')
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:
-          channel: 'stable'
+          channel: stable
           cache: true
 
-      - name: Create Android project structure
+      - name: Check signing secrets
+        env:
+          SIGNING_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
+          SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+        run: |
+          for name in SIGNING_KEYSTORE_BASE64 SIGNING_STORE_PASSWORD SIGNING_KEY_PASSWORD SIGNING_KEY_ALIAS; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Missing secret: $name"
+              exit 1
+            fi
+          done
+
+      - name: Restore signing key
+        env:
+          SIGNING_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
+        run: |
+          echo "$SIGNING_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release-keystore.jks"
+
+      - name: Setup Flutter project
         run: flutter create --platforms=android .
 
-      - name: Restore project analyzer settings and remove template test
+      - name: Configure release signing
+        env:
+          KEYSTORE_FILE: ${{ runner.temp }}/release-keystore.jks
+          SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
         run: |
-          cat > analysis_options.yaml <<'EOF'
-          analyzer:
-            exclude:
-              - build/**
-          EOF
-          rm -f test/widget_test.dart
+          if [ -f android/app/build.gradle.kts ]; then
+            cat >> android/app/build.gradle.kts <<'EOF'
 
-      - name: Set Android app display name
+          android {
+              signingConfigs {
+                  create("release") {
+                      storeFile = file(System.getenv("KEYSTORE_FILE")!!)
+                      storePassword = System.getenv("SIGNING_STORE_PASSWORD")
+                      keyAlias = System.getenv("SIGNING_KEY_ALIAS")
+                      keyPassword = System.getenv("SIGNING_KEY_PASSWORD")
+                  }
+              }
+              buildTypes {
+                  getByName("release") {
+                      signingConfig = signingConfigs.getByName("release")
+                  }
+              }
+          }
+          EOF
+          elif [ -f android/app/build.gradle ]; then
+            cat >> android/app/build.gradle <<'EOF'
+
+          android {
+              signingConfigs {
+                  release {
+                      storeFile file(System.getenv("KEYSTORE_FILE"))
+                      storePassword System.getenv("SIGNING_STORE_PASSWORD")
+                      keyAlias System.getenv("SIGNING_KEY_ALIAS")
+                      keyPassword System.getenv("SIGNING_KEY_PASSWORD")
+                  }
+              }
+              buildTypes {
+                  release {
+                      signingConfig signingConfigs.release
+                  }
+              }
+          }
+          EOF
+          else
+            echo "Gradle file not found"
+            exit 1
+          fi
+
+      - name: Set app name
         run: |
           MANIFEST=android/app/src/main/AndroidManifest.xml
-          sed -i 's/android:label="[^"]*"/android:label="jaafar.H.L\$"/' "$MANIFEST"
+          sed -i 's/android:label="[^"]*"/android:label="jaafar.H.L\\$"/' "$MANIFEST"
 
       - name: Add internet permission
         run: |
@@ -63,4 +165,3 @@ jobs:
         with:
           name: app-release
           path: build/app/outputs/flutter-apk/app-release.apk
-          if-no-files-found: error
