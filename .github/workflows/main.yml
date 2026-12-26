@@ -28,8 +28,14 @@ jobs:
       - name: Create Android project structure
         run: flutter create --platforms=android .
 
-      - name: Remove generated template widget test
-        run: rm -f test/widget_test.dart
+      - name: Restore project analyzer settings and remove template test
+        run: |
+          cat > analysis_options.yaml <<'EOF'
+          analyzer:
+            exclude:
+              - build/**
+          EOF
+          rm -f test/widget_test.dart
 
       - name: Set Android app display name
         run: |
