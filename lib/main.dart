@@ -1996,6 +1996,8 @@ class _MatchAnalysisScreenState extends State<MatchAnalysisScreen> {
     double marketD = 0;
     double marketA = 0;
 
+    // كل مصدر يُجلب بمعزل عن الآخر: فشل الإصابات أو الإحصائيات
+    // لا يمنع قراءة توقعات الأهداف، والعكس صحيح.
     try {
       final injRes = await cfGet(
         '/injuries?fixture=$fixtureId',
@@ -2009,7 +2011,11 @@ class _MatchAnalysisScreenState extends State<MatchAnalysisScreen> {
           injuriesDataAvailable = injuryData['meta']?['available'] == true;
         }
       }
+    } catch (_) {
+      // تبقى الإصابات غير متاحة من المصدر.
+    }
 
+    try {
       final statsRes = await cfGet(
         '/match-stats?fixture=$fixtureId',
         widget.footballApiKey,
@@ -2021,7 +2027,11 @@ class _MatchAnalysisScreenState extends State<MatchAnalysisScreen> {
           matchStatsAvailable = statsData['meta']?['available'] == true;
         }
       }
+    } catch (_) {
+      // تبقى الإحصائيات غير متاحة من المصدر.
+    }
 
+    try {
       final predRes = await cfGet(
         '/predictions?fixture=$fixtureId',
         widget.footballApiKey,
@@ -2501,6 +2511,26 @@ class _MatchAnalysisScreenState extends State<MatchAnalysisScreen> {
       ],
     );
   }
+  // يعرض قيمة الإحصائية كما وردت من ESPN فقط.
+  // إذا كانت أي قيمة ناقصة (null) نعرض "غير متاح من المصدر" ولا نحوّلها إلى صفر.
+  String _espnStatPair(String key) {
+    const unavailable = 'غير متاح من المصدر';
+
+    if (!matchStatsAvailable) return unavailable;
+
+    final home = matchStats['home'];
+    final away = matchStats['away'];
+
+    if (home is! Map || away is! Map) return unavailable;
+
+    final homeValue = home[key];
+    final awayValue = away[key];
+
+    if (homeValue == null || awayValue == null) return unavailable;
+
+    return '$homeValue - $awayValue';
+  }
+
   Widget _statLine(String label, String value) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
@@ -2552,41 +2582,46 @@ class _MatchAnalysisScreenState extends State<MatchAnalysisScreen> {
           ? const Center(
               child: CircularProgressIndicator(
                   color: Color(0xFF10B981)))
-          : !analysisDataAvailable
-              ? Center(
-                  child: SingleChildScrollView(
-                    padding: const EdgeInsets.all(24),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(Icons.info_outline,
-                            color: Colors.amber, size: 48),
-                        const SizedBox(height: 14),
-                        const Text(
-                          'لا تتوفر بيانات إحصائية كافية لهذه المباراة',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.bold),
-                        ),
-                        const SizedBox(height: 10),
-                        Text(
-                          trapAlert.isNotEmpty
-                              ? trapAlert
-                              : 'لن يتم عرض توقعات رقمية دون بيانات حقيقية كافية.',
-                          textAlign: TextAlign.center,
-                          style: const TextStyle(
-                              color: Colors.white70, fontSize: 13),
-                        ),
-                      ],
-                    ),
-                  ),
-                )
-              : SingleChildScrollView(
+          : SingleChildScrollView(
                   padding: const EdgeInsets.all(14),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
+                      // عند غياب بيانات الأهداف نخفي التوقعات الرقمية فقط،
+                      // وتبقى بقية الأقسام (الإصابات والإحصائيات) ظاهرة.
+                      if (!analysisDataAvailable)
+                        Card(
+                          margin: const EdgeInsets.only(bottom: 10),
+                          shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(14)),
+                          child: Padding(
+                            padding: const EdgeInsets.all(16),
+                            child: Column(
+                              children: [
+                                const Icon(Icons.info_outline,
+                                    color: Colors.amber, size: 40),
+                                const SizedBox(height: 10),
+                                const Text(
+                                  'التوقعات الرقمية غير متاحة لهذه المباراة',
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.bold),
+                                ),
+                                const SizedBox(height: 8),
+                                Text(
+                                  trapAlert.isNotEmpty
+                                      ? trapAlert
+                                      : 'لن يتم عرض توقعات رقمية دون بيانات حقيقية كافية.',
+                                  textAlign: TextAlign.center,
+                                  style: const TextStyle(
+                                      color: Colors.white70, fontSize: 13),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+
                       if (recordsInfo.isNotEmpty ||
                           homeForm.isNotEmpty ||
                           awayForm.isNotEmpty)
@@ -2625,7 +2660,7 @@ class _MatchAnalysisScreenState extends State<MatchAnalysisScreen> {
                           ),
                         ),
 
-                      if (trapAlert.isNotEmpty)
+                      if (analysisDataAvailable && trapAlert.isNotEmpty)
                         Container(
                           margin: const EdgeInsets.only(bottom: 10),
                           padding: const EdgeInsets.all(12),
@@ -2644,6 +2679,7 @@ class _MatchAnalysisScreenState extends State<MatchAnalysisScreen> {
                           ),
                         ),
 
+                      if (analysisDataAvailable) ...[
                       Row(
                         children: [
                           Expanded(
@@ -2724,10 +2760,6 @@ class _MatchAnalysisScreenState extends State<MatchAnalysisScreen> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Row(
-                                mainAxisAlignment:
-                                    MainAxisAlignment.spaceBetween,
-                                children: [
                                   const Expanded(
                                     child: Text(
                                       '📊 الاحتمالات (توزيع بواسون)',
@@ -2815,14 +2847,6 @@ class _MatchAnalysisScreenState extends State<MatchAnalysisScreen> {
                               _probBar('12 — فوز أحد الفريقين', doubleChance12Prob, Colors.amber),
                               const Divider(height: 20),
                               _probBar('كلا الفريقين يسجّل', bttsProb, const Color(0xFF38BDF8)),
-                              const Divider(height: 20),
-                              const Align(alignment: Alignment.centerRight, child: Text('إحصائيات المباراة من ESPN', style: TextStyle(color: Colors.amber, fontWeight: FontWeight.bold, fontSize: 12))),
-                              if (matchStatsAvailable) ...[
-                                _statLine('الركنيات', '${matchStats['home']?['corners'] ?? '—'} - ${matchStats['away']?['corners'] ?? '—'}'),
-                                _statLine('البطاقات الصفراء', '${matchStats['home']?['yellowCards'] ?? '—'} - ${matchStats['away']?['yellowCards'] ?? '—'}'),
-                                _statLine('البطاقات الحمراء', '${matchStats['home']?['redCards'] ?? '—'} - ${matchStats['away']?['redCards'] ?? '—'}'),
-                              ] else
-                                const Text('إحصائيات الركنيات والبطاقات تظهر عند بدء المباراة إذا وفرها ESPN.', style: TextStyle(color: Colors.white60, fontSize: 11)),
                               const Divider(height: 18),
                               Text(
                                 liveInsight,
@@ -2831,6 +2855,35 @@ class _MatchAnalysisScreenState extends State<MatchAnalysisScreen> {
                                   color: Colors.white70,
                                 ),
                               ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      ],
+
+                      const SizedBox(height: 10),
+
+                      // إحصائيات المباراة من ESPN: قسم مستقل يبقى ظاهراً دائماً.
+                      Card(
+                        shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14)),
+                        child: Padding(
+                          padding: const EdgeInsets.all(16),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text(
+                                '📈 إحصائيات المباراة من ESPN',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 14,
+                                  color: Color(0xFF10B981),
+                                ),
+                              ),
+                              const SizedBox(height: 8),
+                              _statLine('الركنيات', _espnStatPair('corners')),
+                              _statLine('البطاقات الصفراء', _espnStatPair('yellowCards')),
+                              _statLine('البطاقات الحمراء', _espnStatPair('redCards')),
                             ],
                           ),
                         ),
@@ -2857,7 +2910,7 @@ class _MatchAnalysisScreenState extends State<MatchAnalysisScreen> {
                               const SizedBox(height: 8),
                               injuries.isEmpty
                                   ? Text(
-                                      injuriesDataAvailable ? 'لا توجد إصابات مسجلة في بيانات المصدر.' : 'بيانات الإصابات غير متاحة من ESPN لهذه المباراة.',
+                                      injuriesDataAvailable ? 'لا توجد إصابات مسجلة في المصدر.' : 'بيانات الإصابات غير متاحة من المصدر.',
                                       style: TextStyle(color: Colors.grey),
                                     )
                                   : Column(
@@ -2891,6 +2944,7 @@ class _MatchAnalysisScreenState extends State<MatchAnalysisScreen> {
 
                       const SizedBox(height: 10),
 
+                      if (analysisDataAvailable)
                       Card(
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(14),
