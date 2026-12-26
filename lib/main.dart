@@ -17,12 +17,302 @@ DateTime nowSyria() {
   return DateTime.now().toUtc().add(const Duration(hours: 3));
 }
 
+// تحليل وقت المباراة بأمان: وقت تالف يُرجع null بدل رمي استثناء.
+DateTime? tryParseSyria(dynamic raw) {
+  if (raw is! String || raw.trim().isEmpty) return null;
+  try {
+    return toSyriaTime(raw.trim());
+  } catch (_) {
+    return null;
+  }
+}
+
+// اسم فريق آمن للعرض (يمنع ظهور null أو نص فارغ).
+String safeTeamName(dynamic v) =>
+    v is String && v.trim().isNotEmpty ? v.trim() : '—';
+
+// ===== عرض الأسماء والتواريخ بالعربية (للعرض فقط) =====
+// الأسماء الأصلية تبقى كما هي داخلياً (المعرّفات والتخزين والتعلم).
+// إن لم تتوفر ترجمة يُعرض الاسم الأصلي بدل اسم خاطئ أو فارغ.
+
+const String kAppVersion = '1.0.0';
+const String kDeveloperName = 'jaafar.l';
+const String kCopyrightLine = '© 2026 jaafar.l — جميع الحقوق محفوظة.';
+
+const Map<String, String> kTeamNamesAr = {
+  'manchester city': 'مانشستر سيتي',
+  'manchester united': 'مانشستر يونايتد',
+  'liverpool': 'ليفربول',
+  'chelsea': 'تشيلسي',
+  'arsenal': 'آرسنال',
+  'tottenham hotspur': 'توتنهام هوتسبير',
+  'newcastle united': 'نيوكاسل يونايتد',
+  'aston villa': 'أستون فيلا',
+  'west ham united': 'وست هام يونايتد',
+  'brighton & hove albion': 'برايتون',
+  'everton': 'إيفرتون',
+  'real madrid': 'ريال مدريد',
+  'barcelona': 'برشلونة',
+  'fc barcelona': 'برشلونة',
+  'atletico madrid': 'أتلتيكو مدريد',
+  'atlético madrid': 'أتلتيكو مدريد',
+  'sevilla': 'إشبيلية',
+  'real sociedad': 'ريال سوسيداد',
+  'villarreal': 'فياريال',
+  'real betis': 'ريال بيتيس',
+  'athletic club': 'أتلتيك بلباو',
+  'juventus': 'يوفنتوس',
+  'inter': 'إنتر ميلان',
+  'inter milan': 'إنتر ميلان',
+  'internazionale': 'إنتر ميلان',
+  'ac milan': 'ميلان',
+  'milan': 'ميلان',
+  'napoli': 'نابولي',
+  'as roma': 'روما',
+  'roma': 'روما',
+  'lazio': 'لاتسيو',
+  'atalanta': 'أتالانتا',
+  'bayern munich': 'بايرن ميونخ',
+  'bayern münchen': 'بايرن ميونخ',
+  'borussia dortmund': 'بوروسيا دورتموند',
+  'rb leipzig': 'لايبزيغ',
+  'bayer leverkusen': 'باير ليفركوزن',
+  'paris saint-germain': 'باريس سان جيرمان',
+  'paris saint germain': 'باريس سان جيرمان',
+  'marseille': 'مارسيليا',
+  'olympique de marseille': 'مارسيليا',
+  'lyon': 'ليون',
+  'olympique lyonnais': 'ليون',
+  'monaco': 'موناكو',
+  'as monaco': 'موناكو',
+  'benfica': 'بنفيكا',
+  'porto': 'بورتو',
+  'fc porto': 'بورتو',
+  'sporting cp': 'سبورتينغ لشبونة',
+  'sporting lisbon': 'سبورتينغ لشبونة',
+  'ajax': 'أياكس',
+  'psv': 'آيندهوفن',
+  'psv eindhoven': 'آيندهوفن',
+  'galatasaray': 'غلطة سراي',
+  'fenerbahce': 'فنربخشة',
+  'fenerbahçe': 'فنربخشة',
+  'besiktas': 'بشكتاش',
+  'beşiktaş': 'بشكتاش',
+  'al hilal': 'الهلال',
+  'al-hilal': 'الهلال',
+  'al nassr': 'النصر',
+  'al-nassr': 'النصر',
+  'al ittihad': 'الاتحاد',
+  'al-ittihad': 'الاتحاد',
+  'al ahli': 'الأهلي',
+  'al-ahli': 'الأهلي',
+  'celtic': 'سلتيك',
+  'rangers': 'رينجرز',
+};
+
+const Map<String, String> kLeagueNamesAr = {
+  'uefa champions league': 'دوري أبطال أوروبا',
+  'uefa europa league': 'الدوري الأوروبي',
+  'afc champions league': 'دوري أبطال آسيا',
+  'afc champions league elite': 'دوري أبطال آسيا',
+  'english premier league': 'الدوري الإنجليزي الممتاز',
+  'premier league': 'الدوري الإنجليزي الممتاز',
+  'english championship': 'الدرجة الأولى الإنجليزي',
+  'spanish laliga': 'الدوري الإسباني',
+  'laliga': 'الدوري الإسباني',
+  'italian serie a': 'الدوري الإيطالي',
+  'german bundesliga': 'الدوري الألماني',
+  'bundesliga': 'الدوري الألماني',
+  'french ligue 1': 'الدوري الفرنسي',
+  'portuguese liga': 'الدوري البرتغالي',
+  'portuguese primeira liga': 'الدوري البرتغالي',
+  'dutch eredivisie': 'الدوري الهولندي',
+  'eredivisie': 'الدوري الهولندي',
+  'turkish super lig': 'الدوري التركي',
+  'turkish süper lig': 'الدوري التركي',
+  'saudi pro league': 'الدوري السعودي للمحترفين',
+  'saudi arabian pro league': 'الدوري السعودي للمحترفين',
+  'scottish premiership': 'الدوري الاسكتلندي الممتاز',
+  'belgian pro league': 'الدوري البلجيكي',
+  'africa cup of nations': 'كأس الأمم الأفريقية',
+};
+
+String _translatedOr(Map<String, String> table, dynamic raw) {
+  if (raw is! String) return '';
+  return table[raw.trim().toLowerCase()] ?? '';
+}
+
+String displayTeamName(dynamic raw) {
+  if (raw is! String || raw.trim().isEmpty) return '—';
+  final ar = _translatedOr(kTeamNamesAr, raw);
+  return ar.isNotEmpty ? ar : raw.trim();
+}
+
+String displayLeagueName(dynamic raw) {
+  if (raw is! String || raw.trim().isEmpty) return 'أخرى';
+  final ar = _translatedOr(kLeagueNamesAr, raw);
+  return ar.isNotEmpty ? ar : raw.trim();
+}
+
+// "Home vs Away" المحفوظ في السجل يُعرض بالعربية لكل طرف.
+String displayMatchString(String value) {
+  final parts = value.split(' vs ');
+  if (parts.length != 2) return value;
+  return '${displayTeamName(parts[0])} ضد ${displayTeamName(parts[1])}';
+}
+
+// وقت 12 ساعة بالعربية: ص للصباح و م للمساء (بدون الحاجة لبيانات locale).
+String formatTimeAr(DateTime t) {
+  final h12 = t.hour % 12 == 0 ? 12 : t.hour % 12;
+  final hh = h12.toString().padLeft(2, '0');
+  final mm = t.minute.toString().padLeft(2, '0');
+  return '$hh:$mm ${t.hour < 12 ? 'ص' : 'م'}';
+}
+
+// قراءة صارمة قبل الكتابة: فارغ => القيمة الافتراضية، صالح => البيانات،
+// تالف أو بشكل غير متوقع => null (يعني: لا نكتب فوق التخزين).
+Object? readStoredStrict(
+  String? raw,
+  Object emptyValue,
+  bool Function(Object?) isOk,
+) {
+  if (raw == null || raw.isEmpty) return emptyValue;
+  try {
+    final v = json.decode(raw);
+    return isOk(v) ? v : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+// طابور كتابة واحد للتخزين: يمنع تداخل عمليتين تكتبان saved_history أو team_weights_v4.
+Future<void> _storeChain = Future<void>.value();
+
+Future<T> withStoreLock<T>(Future<T> Function() action) {
+  final run = _storeChain.then((_) => action());
+  _storeChain = run.then<void>((_) {}, onError: (_) {});
+  return run;
+}
+
+// نجاح Gemini الحقيقي: قائمة candidates غير فارغة تحتوي مرشحاً صالحاً،
+// أي عنصر Map فيه content.parts قائمة غير فارغة. القائمة الفارغة أو بدونها = فشل.
+bool geminiHasCandidates(String body) {
+  final d = safeDecode(body, null);
+  if (d is! Map) return false;
+
+  final candidates = d['candidates'];
+  if (candidates is! List || candidates.isEmpty) return false;
+
+  return candidates.any((c) {
+    if (c is! Map) return false;
+    final content = c['content'];
+    if (content is! Map) return false;
+    final parts = content['parts'];
+    return parts is List && parts.isNotEmpty;
+  });
+}
+
+// توزيع بواسون (pmf) من 0 إلى maxK بالتكرار: p(k) = p(k-1) * λ / k.
+List<double> poissonPmf(double lambda, int maxK) {
+  final out = List<double>.filled(maxK + 1, 0.0);
+  if (!lambda.isFinite || lambda < 0) return out;
+  double p = exp(-lambda);
+  out[0] = p;
+  for (int k = 1; k <= maxK; k++) {
+    p = p * lambda / k;
+    out[k] = p;
+  }
+  return out;
+}
+
+class GridProbs {
+  const GridProbs({
+    required this.home,
+    required this.draw,
+    required this.away,
+    required this.under25,
+    required this.btts,
+    required this.bestScore,
+  });
+
+  // كلها نسب مئوية من نفس الشبكة المُطبَّعة.
+  final double home;
+  final double draw;
+  final double away;
+  final double under25;
+  final double btts;
+  final String bestScore;
+}
+
+// الشبكة الموحّدة: كل الاحتمالات (1X2 وOver/Under وBTTS والنتيجة الأكثر احتمالاً)
+// تُحسب من الجدول نفسه، وتُطبَّع على مجموع كتلة الشبكة. يُرجع null إن كانت البيانات غير صالحة.
+GridProbs? computeGridProbs(
+  double lambdaH,
+  double lambdaA, {
+  int curH = 0,
+  int curA = 0,
+  int maxK = 12,
+}) {
+  final pH = poissonPmf(lambdaH, maxK);
+  final pA = poissonPmf(lambdaA, maxK);
+
+  double hWin = 0;
+  double drw = 0;
+  double aWin = 0;
+  double under = 0;
+  double btts = 0;
+  double total = 0;
+  double maxP = -1;
+  int bestH = curH;
+  int bestA = curA;
+
+  for (int h = 0; h <= maxK; h++) {
+    for (int a = 0; a <= maxK; a++) {
+      final p = pH[h] * pA[a];
+      total += p;
+
+      final fh = curH + h;
+      final fa = curA + a;
+
+      if (fh > fa) {
+        hWin += p;
+      } else if (fh == fa) {
+        drw += p;
+      } else {
+        aWin += p;
+      }
+
+      if (fh + fa <= 2) under += p;
+      if (fh > 0 && fa > 0) btts += p;
+
+      if (p > maxP) {
+        maxP = p;
+        bestH = fh;
+        bestA = fa;
+      }
+    }
+  }
+
+  if (!total.isFinite || total <= 0) return null;
+
+  return GridProbs(
+    home: hWin / total * 100,
+    draw: drw / total * 100,
+    away: aWin / total * 100,
+    under25: under / total * 100,
+    btts: btts / total * 100,
+    bestScore: '$bestH - $bestA',
+  );
+}
+
 // Worker يعتمد على ESPN ولا يحتاج مفتاح API-Football.
 const Duration kNetTimeout = Duration(seconds: 25);
 const Duration kAiTimeout = Duration(seconds: 60);
 
 // حالات المباراة: منتهية ومباشرة (تشمل الوقت الإضافي وركلات الترجيح).
 const Set<String> kFinishedStatuses = {'FT', 'AET', 'PEN'};
+// مؤجلة أو ملغاة أو معلّقة: ليست NS ولا توقع لها.
+const Set<String> kPostponedStatuses = {'PST', 'CANC', 'ABD', 'SUSP'};
 const Set<String> kLiveStatuses = {
   '1H', '2H', 'HT', 'ET', 'BT', 'P', 'LIVE', 'INT',
 };
@@ -69,8 +359,6 @@ dynamic safeDecode(String? value, dynamic fallback) {
 const double kLearnRate = 0.05;
 const double kWeightMin = 0.65;
 const double kWeightMax = 1.50;
-// فارق أقل من هذا (بالأهداف) يُعامل كتعادل متوقع.
-const double kDrawBand = 0.3;
 
 // يعيد الهدف كعدد صحيح غير سالب، أو null إذا كان مفقوداً أو غير صالح.
 int? readGoal(dynamic goals, String side) {
@@ -112,13 +400,6 @@ double nudgeWeight(double current, double delta) {
   return next.clamp(kWeightMin, kWeightMax).toDouble();
 }
 
-int predictedOutcome(double h, double a) {
-  final d = h - a;
-  if (d > kDrawBand) return 1;
-  if (d < -kDrawBand) return -1;
-  return 0;
-}
-
 int actualOutcome(int h, int a) => h > a ? 1 : (h < a ? -1 : 0);
 
 final RegExp _scoreRe = RegExp(r'^\s*(\d+)\s*-\s*(\d+)\s*$');
@@ -131,6 +412,18 @@ List<int>? parseActualScore(dynamic v) {
   return [int.parse(m.group(1)!), int.parse(m.group(2)!)];
 }
 
+// يستخرج رسالة مفهومة من أي شكل خطأ: نص، أو كائن فيه message، أو {error: ...}.
+String errorMessageFrom(dynamic body, {required String fallback}) {
+  dynamic e = body;
+  if (e is Map) e = e['error'] ?? e;
+  if (e is String && e.trim().isNotEmpty) return e.trim();
+  if (e is Map) {
+    final msg = e['message'];
+    if (msg is String && msg.trim().isNotEmpty) return msg.trim();
+  }
+  return fallback;
+}
+
 void main() => runApp(const ProFootballApp());
 
 class ProFootballApp extends StatelessWidget {
@@ -139,17 +432,18 @@ class ProFootballApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'محلل المباريات الذكي V4',
+      title: 'jaafar.H.L$',
       debugShowCheckedModeBanner: false,
       theme: ThemeData.dark().copyWith(
         scaffoldBackgroundColor: const Color(0xFF070D19),
         primaryColor: const Color(0xFF10B981),
         cardColor: const Color(0xFF111A2E),
       ),
-      home: const Directionality(
+      builder: (context, child) => Directionality(
         textDirection: TextDirection.rtl,
-        child: HomeScreen(),
+        child: child ?? const SizedBox.shrink(),
       ),
+      home: const HomeScreen(),
     );
   }
 }
@@ -163,6 +457,7 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   String footballApiKey = '', geminiApiKey = '', errorMessage = '';
+  String warningMessage = '';
   String selectedLeague = 'الكل';
   String clubSearchQuery = '';
 
@@ -245,7 +540,7 @@ class _HomeScreenState extends State<HomeScreen> {
     try {
       final today = intl.DateFormat('yyyy-MM-dd').format(nowSyria());
 
-      // Worker يعيد مباريات ثلاثة أيام بتوقيت دمشق.
+      // Worker يعيد مباريات ثلاثة أيام بتوقيت دمشق، ويعيد النجاحات حتى لو فشل بعض الدوريات.
       final response = await cfGet(
         '/fixtures?date=$today',
         footballApiKey,
@@ -258,39 +553,34 @@ class _HomeScreenState extends State<HomeScreen> {
           throw Exception('صيغة بيانات المباريات غير صحيحة');
         }
 
-        final fetched = List<dynamic>.from(decoded['response']);
+        final fetched = List<dynamic>.from(decoded['response'])
+            .where((m) => m is Map && m['fixture'] is Map)
+            .toList();
 
         final meta = decoded['meta'];
-        final bool complete =
-            meta is Map && meta['complete'] == true;
+        final bool complete = meta is Map && meta['complete'] == true;
+        final int failedTasks = meta is Map
+            ? ((meta['failedTasks'] as num?) ?? 0).toInt()
+            : 0;
+        final int totalTasks = meta is Map
+            ? ((meta['tasks'] as num?) ?? 0).toInt()
+            : 0;
 
-        fetched.sort((a, b) {
-          return a['fixture']['date'].compareTo(
-            b['fixture']['date'],
-          );
-        });
+        fetched.sort((a, b) => _dateKey(a).compareTo(_dateKey(b)));
 
-        if (!complete) {
-          if (!mounted) return;
-
-          setState(() {
-            isLoading = false;
-            errorMessage =
-                'وصلت بيانات غير مكتملة. احتفظنا بالبيانات السابقة ولم نحدّث سجل التعلم.';
-          });
-
-          return;
-        }
+        // عند الاكتمال تُستبدل المباريات كما كان. عند النقص نحتفظ بالمحفوظ
+        // للدوريات التي فشلت، والمجلوب الناجح يحلّ محل القديم بنفس المعرّف.
+        final List<dynamic> merged =
+            complete ? fetched : _mergeMatches(allMatches, fetched);
 
         final prefs = await SharedPreferences.getInstance();
 
-        // لا نستبدل التخزين إلا بعد اكتمال جلب المباريات.
         await prefs.setString(
           'offline_matches_cache',
-          json.encode(fetched),
+          json.encode(merged),
         );
 
-        // فشل التعلم لا يجب أن يمنع عرض المباريات.
+        // التعلم من النتائج الصالحة المجلوبة فقط (النتائج غير الصالحة تُتجاهل داخلياً).
         try {
           await _selfLearnDual(fetched);
         } catch (_) {}
@@ -298,38 +588,91 @@ class _HomeScreenState extends State<HomeScreen> {
         if (!mounted) return;
 
         setState(() {
-          allMatches = fetched;
+          allMatches = merged;
           isLoading = false;
           errorMessage = '';
+          warningMessage = complete
+              ? ''
+              : 'التحديث جزئي: فشل جلب $failedTasks من $totalTasks طلباً. '
+                  'قد تكون بعض المباريات قديمة.';
         });
       } else {
         if (!mounted) return;
 
+        final detail = errorMessageFrom(
+          safeDecode(response.body, null),
+          fallback: 'خطأ من الخادم',
+        );
+
         setState(() {
-          errorMessage = allMatches.isEmpty
-              ? 'فشل الاتصال (${response.statusCode})'
-              : 'تعذر تحديث المباريات. نعرض البيانات المحفوظة.';
           isLoading = false;
+          errorMessage = allMatches.isEmpty
+              ? 'فشل الاتصال (${response.statusCode}): $detail'
+              : '';
+          warningMessage = allMatches.isEmpty
+              ? ''
+              : 'تعذر تحديث المباريات (${response.statusCode}): $detail. '
+                  'نعرض البيانات المحفوظة وقد تكون قديمة.';
         });
       }
-    } catch (e) {
+    } catch (_) {
       if (!mounted) return;
 
       setState(() {
-        errorMessage = allMatches.isEmpty
-            ? 'خطأ في الاتصال: $e'
-            : 'تعذر تحديث المباريات. نعرض البيانات المحفوظة.';
         isLoading = false;
+        errorMessage = allMatches.isEmpty
+            ? 'تعذر الاتصال بالخادم. تحقق من الإنترنت ثم حدّث.'
+            : '';
+        warningMessage = allMatches.isEmpty
+            ? ''
+            : 'تعذر تحديث المباريات. نعرض البيانات المحفوظة وقد تكون قديمة.';
       });
     }
+  }
+
+  String _dateKey(dynamic m) {
+    if (m is! Map || m['fixture'] is! Map) return '';
+    return m['fixture']['date']?.toString() ?? '';
+  }
+
+  String? _fixtureKey(dynamic m) {
+    if (m is! Map || m['fixture'] is! Map) return null;
+    return m['fixture']['id']?.toString();
+  }
+
+  // مباراة محفوظة تُبقى فقط إذا كانت ضمن نافذة الأيام الحالية.
+  bool _isRecentMatch(dynamic m) {
+    try {
+      final start = nowSyria().subtract(const Duration(days: 1));
+      return toSyriaTime(_dateKey(m)).isAfter(start);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  List<dynamic> _mergeMatches(List<dynamic> cached, List<dynamic> fresh) {
+    final byId = <String, dynamic>{};
+
+    for (final m in cached) {
+      final key = _fixtureKey(m);
+      if (key != null && _isRecentMatch(m)) byId[key] = m;
+    }
+
+    for (final m in fresh) {
+      final key = _fixtureKey(m);
+      if (key != null) byId[key] = m;
+    }
+
+    final list = byId.values.toList();
+    list.sort((a, b) => _dateKey(a).compareTo(_dateKey(b)));
+    return list;
   }
 
   // يتعلم فقط من مباراة منتهية لها توقع محفوظ ونتيجة صالحة.
   // أي بيانات ناقصة أو غير صالحة تُتجاهل ولا تُكتب مكان القيمة المفقودة.
   Future<void> _selfLearnDual(List<dynamic> fetchedMatches) async {
-    final prefs = await SharedPreferences.getInstance();
-
     bool updated = false;
+    final touchedTeams = <String>{};
 
     for (final m in fetchedMatches) {
       if (m is! Map) continue;
@@ -413,6 +756,8 @@ class _HomeScreenState extends State<HomeScreen> {
 
       teamWeights[homeId] = hData;
       teamWeights[awayId] = aData;
+      touchedTeams.add(homeId);
+      touchedTeams.add(awayId);
 
       record['learned'] = true;
       record['actual'] = '$actualH - $actualA';
@@ -421,15 +766,45 @@ class _HomeScreenState extends State<HomeScreen> {
     }
 
     if (updated) {
-      await prefs.setString(
-        'team_weights_v4',
-        json.encode(teamWeights),
-      );
+      await withStoreLock(() async {
+        final p = await SharedPreferences.getInstance();
 
-      await prefs.setString(
-        'saved_history',
-        json.encode(savedHistory),
-      );
+        // قراءة صارمة قبل الكتابة: التخزين التالف يبقى كما هو ولا يُستبدل.
+        final storedWeights = readStoredStrict(
+          p.getString('team_weights_v4'),
+          <String, dynamic>{},
+          (v) => v is Map,
+        );
+        final storedHistory = readStoredStrict(
+          p.getString('saved_history'),
+          <dynamic>[],
+          (v) => v is List,
+        );
+        if (storedWeights == null || storedHistory == null) return;
+
+        // ندمج فقط الفرق التي تغيّرت، ونبقي باقي الأوزان المخزّنة كما هي.
+        final mergedWeights = Map<String, dynamic>.from(storedWeights as Map);
+        for (final id in touchedTeams) {
+          final w = teamWeights[id];
+          if (w != null) mergedWeights[id] = w;
+        }
+
+        // ندمج فقط السجلات التي تعلّمت الآن (من learned=false إلى true).
+        final mergedHistory = List<dynamic>.from(storedHistory as List);
+        for (final h in savedHistory) {
+          if (h is! Map || h['learned'] != true) continue;
+          final idx = mergedHistory.indexWhere(
+            (x) =>
+                x is Map &&
+                x['id']?.toString() == h['id']?.toString() &&
+                x['learned'] == false,
+          );
+          if (idx != -1) mergedHistory[idx] = h;
+        }
+
+        await p.setString('team_weights_v4', json.encode(mergedWeights));
+        await p.setString('saved_history', json.encode(mergedHistory));
+      });
     }
   }
 
@@ -445,7 +820,8 @@ class _HomeScreenState extends State<HomeScreen> {
       if (selectedTab == 3) return kFinishedStatuses.contains(status);
       if (kFinishedStatuses.contains(status)) return false;
 
-      final mTime = toSyriaTime(m['fixture']['date']);
+      final mTime = tryParseSyria(m['fixture']?['date']);
+      if (mTime == null) return false;
       final mDate = DateTime(mTime.year, mTime.month, mTime.day);
 
       if (selectedTab == 0) return mDate == todayDate;
@@ -486,8 +862,13 @@ class _HomeScreenState extends State<HomeScreen> {
         final q = clubSearchQuery.toLowerCase();
         final h = m['teams']['home']['name'].toString().toLowerCase();
         final a = m['teams']['away']['name'].toString().toLowerCase();
+        final ha = displayTeamName(m['teams']['home']['name']).toLowerCase();
+        final aa = displayTeamName(m['teams']['away']['name']).toLowerCase();
 
-        if (!h.contains(q) && !a.contains(q)) return false;
+        if (!h.contains(q) && !a.contains(q) &&
+            !ha.contains(q) && !aa.contains(q)) {
+          return false;
+        }
       }
 
       return true;
@@ -498,7 +879,7 @@ class _HomeScreenState extends State<HomeScreen> {
     String dateStr,
     String status,
     dynamic goals,
-    num elapsed,
+    num? elapsed,
   ) {
     final gh = goals?['home'] ?? '-';
     final ga = goals?['away'] ?? '-';
@@ -507,15 +888,20 @@ class _HomeScreenState extends State<HomeScreen> {
       return 'انتهت: $gh - $ga';
     }
 
-    if (const ['PST', 'SUSP', 'ABD', 'CANC'].contains(status)) {
+    if (kPostponedStatuses.contains(status)) {
       return 'مؤجلة أو ملغاة';
     }
 
     if (kLiveStatuses.contains(status)) {
+      // لا نختلق دقيقة: إذا لم تتوفر تُعرض LIVE فقط.
+      if (elapsed == null) return 'مباشر: $gh - $ga 🔴';
       return 'مباشر (${elapsed}د): $gh - $ga 🔴';
     }
 
-    final diff = toSyriaTime(dateStr).difference(nowSyria());
+    final parsedStart = tryParseSyria(dateStr);
+    if (parsedStart == null) return 'موعد غير معروف';
+
+    final diff = parsedStart.difference(nowSyria());
 
     if (diff.isNegative) return 'جارية أو بدأت للتو';
 
@@ -576,9 +962,12 @@ class _HomeScreenState extends State<HomeScreen> {
 
     final List<Map<String, dynamic>> evaluated = [];
 
-    for (var m in candidates) {
+    // تقييم مباراة واحدة؛ يُرجع null إذا كانت البيانات ناقصة أو غير صالحة.
+    Future<Map<String, dynamic>?> evaluateOne(dynamic m) async {
       try {
         final fId = m['fixture']['id'];
+        final homeName = displayTeamName(m['teams']['home']['name']);
+        final awayName = displayTeamName(m['teams']['away']['name']);
         final hId = m['teams']['home']['id'].toString();
         final aId = m['teams']['away']['id'].toString();
 
@@ -586,13 +975,11 @@ class _HomeScreenState extends State<HomeScreen> {
           '/predictions?fixture=$fId',
           footballApiKey,
         );
-
-        if (res.statusCode != 200) continue;
+        if (res.statusCode != 200) return null;
 
         final decoded = json.decode(utf8.decode(res.bodyBytes));
         final pList = decoded['response'] as List?;
-
-        if (pList == null || pList.isEmpty) continue;
+        if (pList == null || pList.isEmpty) return null;
 
         final item = pList[0];
 
@@ -601,19 +988,16 @@ class _HomeScreenState extends State<HomeScreen> {
                   ?.toString() ??
               '',
         );
-
         final hGa = double.tryParse(
           item['teams']?['home']?['last_5']?['goals']?['against']?['average']
                   ?.toString() ??
               '',
         );
-
         final aGf = double.tryParse(
           item['teams']?['away']?['last_5']?['goals']?['for']?['average']
                   ?.toString() ??
               '',
         );
-
         final aGa = double.tryParse(
           item['teams']?['away']?['last_5']?['goals']?['against']?['average']
                   ?.toString() ??
@@ -622,45 +1006,53 @@ class _HomeScreenState extends State<HomeScreen> {
 
         // لا نضع معدلات افتراضية عند نقص بيانات المباريات السابقة.
         if (hGf == null || hGa == null || aGf == null || aGa == null) {
-          continue;
+          return null;
+        }
+        if ([hGf, hGa, aGf, aGa].any((v) => !v.isFinite || v < 0)) {
+          return null;
         }
 
-        if ([hGf, hGa, aGf, aGa].any(
-          (v) => !v.isFinite || v < 0,
-        )) {
-          continue;
-        }
-
-        final hAtt =
-            weightOf(teamWeights[hId], 'att');
-        final hDef =
-            weightOf(teamWeights[hId], 'def');
-        final aAtt =
-            weightOf(teamWeights[aId], 'att');
-        final aDef =
-            weightOf(teamWeights[aId], 'def');
+        final hAtt = weightOf(teamWeights[hId], 'att');
+        final hDef = weightOf(teamWeights[hId], 'def');
+        final aAtt = weightOf(teamWeights[aId], 'att');
+        final aDef = weightOf(teamWeights[aId], 'def');
 
         final expH = (hGf * hAtt + aGa * aDef) / 2.0;
         final expA = (aGf * aAtt + hGa * hDef) / 2.0;
 
-        final diff = (expH - expA).abs();
+        // الاختيار المعروض = أعلى احتمال 1X2 من الشبكة الموحّدة نفسها.
+        final grid = computeGridProbs(expH, expA);
+        if (grid == null) return null;
 
-        final pick = expH > expA
-            ? 'أفضلية ${m['teams']['home']['name']}'
-            : expA > expH
-                ? 'أفضلية ${m['teams']['away']['name']}'
+        final best = max(grid.home, max(grid.draw, grid.away));
+        final pick = best == grid.home
+            ? 'أفضلية $homeName'
+            : best == grid.away
+                ? 'أفضلية $awayName'
                 : 'المؤشرات متقاربة';
 
-        evaluated.add({
-          'match':
-              '${m['teams']['home']['name']} 🆚 ${m['teams']['away']['name']}',
+        return {
+          'match': '$homeName 🆚 $awayName',
           'pick': pick,
-          'difference': diff,
+          'confidence': best,
+          'difference': (expH - expA).abs(),
           'homeExpected': expH,
           'awayExpected': expA,
-        });
+        };
       } catch (_) {
-        continue;
+        return null;
+      }
+    }
+
+    // دفعات من 3 طلبات متوازية بدل الطلب واحدة تلو الأخرى.
+    const int kGoldenConcurrency = 3;
+    for (var i = 0; i < candidates.length; i += kGoldenConcurrency) {
+      final end = min(i + kGoldenConcurrency, candidates.length);
+      final results = await Future.wait(
+        candidates.sublist(i, end).map(evaluateOne),
+      );
+      for (final r in results) {
+        if (r != null) evaluated.add(r);
       }
     }
 
@@ -680,16 +1072,17 @@ class _HomeScreenState extends State<HomeScreen> {
       return;
     }
 
+    // الترتيب حسب درجة الثقة في الاختيار المعروض (الأعلى أولاً).
     evaluated.sort(
-      (a, b) => (b['difference'] as double).compareTo(
-        a['difference'] as double,
+      (a, b) => (b['confidence'] as double).compareTo(
+        a['confidence'] as double,
       ),
     );
 
     final top3 = evaluated.take(3).toList();
 
     final shareText =
-        '🏆 ورقة اليوم الذهبية (محلل المباريات الذكي V4):\n\n'
+        '🏆 ورقة اليوم الذهبية (jaafar.H.L$):\n\n'
         '${top3.map((e) {
           return '⚽ ${e['match']}\n'
               '📊 ${e['pick']}\n'
@@ -738,7 +1131,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      item['match'].toString(),
+                      displayMatchString(item['match'].toString()),
                       style: const TextStyle(
                         fontWeight: FontWeight.bold,
                         fontSize: 13,
@@ -844,7 +1237,7 @@ class _HomeScreenState extends State<HomeScreen> {
     return Scaffold(
       appBar: AppBar(
         title: const Text(
-          'محلل المباريات الذكي V4 ⚽',
+          'jaafar.H.L$ ⚽',
           style: TextStyle(
             fontWeight: FontWeight.bold,
             fontSize: 16,
@@ -910,7 +1303,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 setState(() => clubSearchQuery = v.trim());
               },
               decoration: InputDecoration(
-                hintText: 'ابحث باسم النادي (مثال: Liverpool, Arsenal)...',
+                hintText: 'ابحث باسم النادي (مثال: ليفربول، آرسنال)...',
                 hintStyle: const TextStyle(
                   fontSize: 13,
                   color: Colors.grey,
@@ -996,7 +1389,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       child: Row(
                         children: [
                           Text(
-                            name,
+                            displayLeagueName(name),
                             style: TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.bold,
@@ -1033,6 +1426,25 @@ class _HomeScreenState extends State<HomeScreen> {
                 },
               ),
             ),
+          if (warningMessage.isNotEmpty)
+            Container(
+              width: double.infinity,
+              margin: const EdgeInsets.fromLTRB(10, 0, 10, 6),
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: Colors.amber.withOpacity(0.12),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: Colors.amber),
+              ),
+              child: Text(
+                warningMessage,
+                style: const TextStyle(
+                  color: Colors.amber,
+                  fontSize: 12,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ),
           Expanded(
             child: isLoading && allMatches.isEmpty
                 ? const Center(
@@ -1063,12 +1475,15 @@ class _HomeScreenState extends State<HomeScreen> {
                             itemBuilder: (context, index) {
                               final m = displayed[index];
                               final dateStr = m['fixture']['date'];
-                              final elapsed =
-                                  m['fixture']['status']['elapsed'] ?? 45;
-                              final localTime =
-                                  intl.DateFormat('hh:mm a').format(
-                                toSyriaTime(dateStr),
-                              );
+                              final rawElapsed =
+                                  m['fixture']['status']['elapsed'];
+                              final num? elapsed =
+                                  rawElapsed is num ? rawElapsed : null;
+                              final localTime = tryParseSyria(dateStr) == null
+                                  ? '--:--'
+                                  : formatTimeAr(
+                                      toSyriaTime(dateStr),
+                                    );
 
                               return Card(
                                 margin: const EdgeInsets.symmetric(
@@ -1107,7 +1522,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                               MainAxisAlignment.spaceBetween,
                                           children: [
                                             Text(
-                                              '🏆 ${m['league']['name']}',
+                                              '🏆 ${displayLeagueName(m['league']['name'])}',
                                               style: const TextStyle(
                                                 color: Color(0xFF38BDF8),
                                                 fontSize: 11,
@@ -1140,7 +1555,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                                   ),
                                                   const SizedBox(height: 6),
                                                   Text(
-                                                    m['teams']['home']['name'],
+                                                    displayTeamName(m['teams']['home']['name']),
                                                     textAlign: TextAlign.center,
                                                     maxLines: 2,
                                                     style: const TextStyle(
@@ -1184,7 +1599,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                                   ),
                                                   const SizedBox(height: 6),
                                                   Text(
-                                                    m['teams']['away']['name'],
+                                                    displayTeamName(m['teams']['away']['name']),
                                                     textAlign: TextAlign.center,
                                                     maxLines: 2,
                                                     style: const TextStyle(
@@ -1340,7 +1755,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     try {
       final res = await geminiPost(key, 'رد بكلمة OK فقط');
 
-      if (res.statusCode == 200) {
+      if (res.statusCode == 200 && geminiHasCandidates(res.body)) {
         if (!mounted) return;
 
         setState(() {
@@ -1355,7 +1770,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         setState(() {
           geminiStatus =
               'خطأ (${res.statusCode}): '
-              '${err is Map ? err['error'] ?? res.body : res.body}';
+              '${errorMessageFrom(err, fallback: 'تعذر فحص المفتاح')}';
           geminiColor = Colors.redAccent;
         });
       }
@@ -1462,6 +1877,29 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
               ),
             ),
+            const Divider(height: 30),
+            const Text(
+              '3. حول التطبيق',
+              style: TextStyle(fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'الإصدار $kAppVersion',
+              style: const TextStyle(
+                fontWeight: FontWeight.bold,
+                fontSize: 14,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'المطوّر: $kDeveloperName',
+              style: const TextStyle(color: Colors.white70, fontSize: 12),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              kCopyrightLine,
+              style: const TextStyle(color: Colors.white70, fontSize: 12),
+            ),
           ],
         ),
       ),
@@ -1516,6 +1954,7 @@ class _MatchAnalysisScreenState extends State<MatchAnalysisScreen> {
   String homeForm = '';
   String awayForm = '';
   String safePick = '';
+  String pickSide = '';
   String valuePick = '';
   String trapAlert = '';
   String liveInsight = '';
@@ -1526,29 +1965,6 @@ class _MatchAnalysisScreenState extends State<MatchAnalysisScreen> {
     _analyzeMatch();
   }
 
-  int _factorial(int n) =>
-      n <= 1 ? 1 : n * _factorial(n - 1);
-
-  double _poisson(int k, double lambda) {
-    if (lambda < 0 || !lambda.isFinite) return 0;
-    return (pow(lambda, k) * exp(-lambda)) / _factorial(k);
-  }
-
-  // سحب عينة Poisson بطريقة Knuth لمحاكاة الأهداف.
-  int _samplePoisson(double lambda, Random rng) {
-    if (lambda <= 0) return 0;
-
-    final limit = exp(-lambda);
-    int k = 0;
-    double product = 1;
-
-    do {
-      k++;
-      product *= rng.nextDouble();
-    } while (product > limit);
-
-    return k - 1;
-  }
 
   Future<void> _analyzeMatch() async {
     final fixtureId = widget.match['fixture']['id'];
@@ -1658,6 +2074,18 @@ class _MatchAnalysisScreenState extends State<MatchAnalysisScreen> {
       // تبقى البيانات غير متاحة بدلاً من اختلاق معدلات أهداف.
     }
 
+    if (kPostponedStatuses.contains(status)) {
+      if (!mounted) return;
+
+      setState(() {
+        analysisDataAvailable = false;
+        loadingDetails = false;
+        trapAlert = 'المباراة مؤجلة أو ملغاة، لذلك لا تُحسب لها توقعات.';
+      });
+
+      return;
+    }
+
     // في المباراة الجارية لا نستبدل الدقيقة أو الأهداف المفقودة بقيم افتراضية.
     final rawGoals = widget.match['goals'];
     final liveWithoutData = kLiveStatuses.contains(status) &&
@@ -1756,64 +2184,14 @@ class _MatchAnalysisScreenState extends State<MatchAnalysisScreen> {
           'التوقع مبني على معدلات الأهداف المتاحة من آخر خمس مباريات.';
     }
 
-    double hWin = 0;
-    double drw = 0;
-    double aWin = 0;
-    double under25 = 0;
-    double btts = 0;
-    double maxScoreP = -1;
+    final grid = computeGridProbs(
+      calcHomeLambda.toDouble(),
+      calcAwayLambda.toDouble(),
+      curH: curH.round(),
+      curA: curA.round(),
+    );
 
-    for (int h = 0; h <= 12; h++) {
-      for (int a = 0; a <= 12; a++) {
-        final p = _poisson(h, calcHomeLambda) *
-            _poisson(a, calcAwayLambda);
-
-        final finalH = curH + h;
-        final finalA = curA + a;
-
-        if (finalH > finalA) {
-          hWin += p;
-        } else if (finalH == finalA) {
-          drw += p;
-        } else {
-          aWin += p;
-        }
-
-        if (finalH + finalA <= 2) under25 += p;
-
-        if (finalH > 0 && finalA > 0) btts += p;
-
-        if (p > maxScoreP) {
-          maxScoreP = p;
-          bestExactScore = '$finalH - $finalA';
-        }
-      }
-    }
-
-    final rng = Random(fixtureId);
-    int mcH = 0;
-    int mcD = 0;
-    int mcA = 0;
-
-    for (int s = 0; s < 5000; s++) {
-      final simH =
-          curH + _samplePoisson(calcHomeLambda, rng);
-
-      final simA =
-          curA + _samplePoisson(calcAwayLambda, rng);
-
-      if (simH > simA) {
-        mcH++;
-      } else if (simH == simA) {
-        mcD++;
-      } else {
-        mcA++;
-      }
-    }
-
-    final mcTotal = mcH + mcD + mcA;
-
-    if (mcTotal == 0) {
+    if (grid == null) {
       if (mounted) {
         setState(() {
           loadingDetails = false;
@@ -1824,12 +2202,13 @@ class _MatchAnalysisScreenState extends State<MatchAnalysisScreen> {
       return;
     }
 
-    homeWinProb = mcH / mcTotal * 100;
-    drawProb = mcD / mcTotal * 100;
-    awayWinProb = mcA / mcTotal * 100;
-
-    over25Prob = (1 - under25) * 100;
-    bttsProb = btts * 100;
+    // شبكة واحدة موحّدة: كل الاحتمالات من نفس التوزيع المُطبَّع.
+    homeWinProb = grid.home;
+    drawProb = grid.draw;
+    awayWinProb = grid.away;
+    over25Prob = 100 - grid.under25;
+    bttsProb = grid.btts;
+    bestExactScore = grid.bestScore;
 
     final maxProb = max(
       homeWinProb,
@@ -1838,13 +2217,23 @@ class _MatchAnalysisScreenState extends State<MatchAnalysisScreen> {
 
     confidenceScore = maxProb;
 
+    final homeDisp = displayTeamName(homeName);
+    final awayDisp = displayTeamName(awayName);
+
     safePick = homeWinProb >= drawProb &&
             homeWinProb >= awayWinProb
-        ? 'أعلى احتمال: فوز $homeName'
+        ? 'أعلى احتمال: فوز $homeDisp'
         : drawProb >= homeWinProb &&
                 drawProb >= awayWinProb
             ? 'أعلى احتمال: التعادل'
-            : 'أعلى احتمال: فوز $awayName';
+            : 'أعلى احتمال: فوز $awayDisp';
+
+    // نفس منطق safePick تماماً، ويُحفظ مع السجل لقياس دقة الاختيار المعروض.
+    pickSide = homeWinProb >= drawProb && homeWinProb >= awayWinProb
+        ? 'home'
+        : (drawProb >= homeWinProb && drawProb >= awayWinProb
+            ? 'draw'
+            : 'away');
 
     valuePick = 'غير متاح: لا تتوفر احتمالات السوق';
 
@@ -1859,9 +2248,9 @@ class _MatchAnalysisScreenState extends State<MatchAnalysisScreen> {
         final normalizedA = marketA / marketTotal * 100;
 
         final edges = <String, double>{
-          'فوز $homeName': homeWinProb - normalizedH,
+          'فوز $homeDisp': homeWinProb - normalizedH,
           'التعادل': drawProb - normalizedD,
-          'فوز $awayName': awayWinProb - normalizedA,
+          'فوز $awayDisp': awayWinProb - normalizedA,
         };
 
         final bestEdge = edges.entries.reduce(
@@ -1882,31 +2271,38 @@ class _MatchAnalysisScreenState extends State<MatchAnalysisScreen> {
       }
     }
 
-    final prefs = await SharedPreferences.getInstance();
+    // نحفظ التوقع قبل بداية المباراة فقط (NS)، بقراءة صارمة تحت القفل.
+    // إذا كان السجل تالفاً لا نكتب فوقه.
+    await withStoreLock(() async {
+      final prefs = await SharedPreferences.getInstance();
 
-    final hist = safeDecode(
-      prefs.getString('saved_history'),
-      <dynamic>[],
-    );
-
-    if (hist is List &&
-        !hist.any(
-          (item) => item is Map && item['id']?.toString() == fixtureId.toString(),
-        )) {
-      hist.add({
-        'id': fixtureId.toString(),
-        'match': '$homeName vs $awayName',
-        'predHome': expHomeGoals,
-        'predAway': expAwayGoals,
-        'learned': false,
-        'actual': 'قيد الانتظار',
-      });
-
-      await prefs.setString(
-        'saved_history',
-        json.encode(hist),
+      final hist = readStoredStrict(
+        prefs.getString('saved_history'),
+        <dynamic>[],
+        (v) => v is List,
       );
-    }
+
+      if (status == 'NS' &&
+          hist is List &&
+          !hist.any(
+            (item) => item is Map && item['id']?.toString() == fixtureId.toString(),
+          )) {
+        hist.add({
+          'id': fixtureId.toString(),
+          'match': '$homeName vs $awayName',
+          'predHome': expHomeGoals,
+          'predAway': expAwayGoals,
+          'pickSide': pickSide,
+          'learned': false,
+          'actual': 'قيد الانتظار',
+        });
+
+        await prefs.setString(
+          'saved_history',
+          json.encode(hist),
+        );
+      }
+    });
 
     if (!mounted) return;
 
@@ -1978,7 +2374,7 @@ class _MatchAnalysisScreenState extends State<MatchAnalysisScreen> {
         setState(() {
           aiPunditAnalysis =
               'خطأ (${res.statusCode}): '
-              '${dataMap['error']?['message'] ?? res.body}';
+              '${errorMessageFrom(dataMap, fallback: 'تعذر الحصول على رد من المحلل')}';
           loadingAi  =  false;
         });
       }
@@ -2068,7 +2464,7 @@ class _MatchAnalysisScreenState extends State<MatchAnalysisScreen> {
               border: Border.all(color: c, width: 1),
             ),
             child: Text(
-              r,
+              r == 'W' ? 'ف' : (r == 'L' ? 'خ' : 'ت'),
               style: TextStyle(
                 fontSize: 9,
                 fontWeight: FontWeight.bold,
@@ -2082,10 +2478,12 @@ class _MatchAnalysisScreenState extends State<MatchAnalysisScreen> {
   }
   @override
   Widget build(BuildContext context) {
-    final home = widget.match['teams']['home']['name'];
-    final away = widget.match['teams']['away']['name'];
-    final syTime = intl.DateFormat('hh:mm a')
-        .format(toSyriaTime(widget.match['fixture']['date']));
+    final home = displayTeamName(widget.match['teams']?['home']?['name']);
+    final away = displayTeamName(widget.match['teams']?['away']?['name']);
+    final parsedKick = tryParseSyria(widget.match['fixture']?['date']);
+    final syTime = parsedKick == null
+        ? '--:--'
+        : formatTimeAr(parsedKick);
 
     return Scaffold(
       appBar: AppBar(
@@ -2297,7 +2695,7 @@ class _MatchAnalysisScreenState extends State<MatchAnalysisScreen> {
                                 children: [
                                   const Expanded(
                                     child: Text(
-                                      '📊 الاحتمالات (Poisson + Monte Carlo)',
+                                      '📊 الاحتمالات (توزيع بواسون)',
                                       style: TextStyle(
                                         fontWeight: FontWeight.bold,
                                         fontSize: 13,
@@ -2389,7 +2787,7 @@ class _MatchAnalysisScreenState extends State<MatchAnalysisScreen> {
                                 mainAxisAlignment:
                                     MainAxisAlignment.spaceBetween,
                                 children: [
-                                  const Text('تسجيل الفريقين (BTTS)'),
+                                  const Text('كلا الفريقين يسجّل'),
                                   Text(
                                     '${bttsProb.toStringAsFixed(0)}%',
                                     style: const TextStyle(
@@ -2472,8 +2870,10 @@ class _MatchAnalysisScreenState extends State<MatchAnalysisScreen> {
                                             i['player']?['name'] ??
                                                 'لاعب غير محدد';
                                         final team =
-                                            i['team']?['name'] ??
-                                                'فريق غير محدد';
+                                            i['team']?['name'] == null
+                                                ? 'فريق غير محدد'
+                                                : displayTeamName(
+                                                    i['team']['name']);
                                         return Padding(
                                           padding:
                                               const EdgeInsets.only(
@@ -2559,13 +2959,13 @@ class HistoryScreen extends StatelessWidget {
       if (item is! Map || item['learned'] != true) continue;
 
       final id = item['id']?.toString();
-      final predHome = validNonNegative(item['predHome']);
-      final predAway = validNonNegative(item['predAway']);
+      final pickSide = item['pickSide'];
       final actual = parseActualScore(item['actual']);
 
+      // نقيس الاختيار المعروض فعلاً (pickSide).
+      // السجلات القديمة بلا pickSide تبقى محفوظة وتُتجاوز في المقياس فقط.
       if (id == null ||
-          predHome == null ||
-          predAway == null ||
+          (pickSide != 'home' && pickSide != 'draw' && pickSide != 'away') ||
           actual == null) {
         continue;
       }
@@ -2574,8 +2974,11 @@ class HistoryScreen extends StatelessWidget {
 
       evaluated++;
 
-      if (predictedOutcome(predHome, predAway) ==
-          actualOutcome(actual[0], actual[1])) {
+      final actualSide = actual[0] > actual[1]
+          ? 'home'
+          : (actual[0] < actual[1] ? 'away' : 'draw');
+
+      if (pickSide == actualSide) {
         correctWinners++;
       }
     }
@@ -2633,9 +3036,7 @@ class HistoryScreen extends StatelessWidget {
                 itemCount: learnedTeams.length,
                 itemBuilder: (ctx, i) {
                   final team = learnedTeams[i];
-                  final teamName = team['name'] is String
-                      ? team['name'] as String
-                      : 'فريق';
+                  final teamName = displayTeamName(team['name']);
 
                   final attValue =
                       weightOf(team, 'att');
@@ -2702,8 +3103,8 @@ class HistoryScreen extends StatelessWidget {
                       return Card(
                         child: ListTile(
                           title: Text(
-                            item['match']?.toString() ??
-                                'مباراة غير محددة',
+                            displayMatchString(item['match']?.toString() ??
+                                'مباراة غير محددة'),
                             style: const TextStyle(
                                 fontWeight: FontWeight.bold),
                           ),
