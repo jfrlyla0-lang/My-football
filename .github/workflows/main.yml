@@ -1,4 +1,3 @@
-
 name: Build Android APK
 
 on:
@@ -65,8 +64,10 @@ jobs:
     if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'build')
     runs-on: ubuntu-latest
     timeout-minutes: 45
+
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout
+        uses: actions/checkout@v4
 
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
@@ -123,16 +124,16 @@ jobs:
 
           path = Path("android/app/build.gradle.kts")
           if not path.exists():
-              raise SystemExit("Android Kotlin Gradle file not found")
+              raise SystemExit("Android Gradle Kotlin file not found")
 
           content = path.read_text()
 
-          if 'signingConfigs.create("release")' in content or 'create("release")' in content:
-              raise SystemExit("Release signing config already exists; refusing to duplicate it")
+          if 'create("release")' in content:
+              raise SystemExit("Release signing config already exists")
 
           marker = "    buildTypes {"
           if marker not in content:
-              raise SystemExit("Could not find buildTypes block in Gradle file")
+              raise SystemExit("Could not find buildTypes block")
 
           signing = '''
               signingConfigs {
@@ -150,7 +151,7 @@ jobs:
 
           debug_line = 'signingConfig = signingConfigs.getByName("debug")'
           if debug_line not in content:
-              raise SystemExit("Could not find the default debug signing line")
+              raise SystemExit("Default debug signing line not found")
 
           content = content.replace(
               debug_line,
@@ -159,7 +160,7 @@ jobs:
           )
 
           path.write_text(content)
-          print("Release signing configured successfully")
+          print("Release signing configured")
           PY
 
       - name: Set Android app name
@@ -181,6 +182,11 @@ jobs:
         run: flutter analyze --no-fatal-infos
 
       - name: Build APK
+        env:
+          KEYSTORE_FILE: ${{ runner.temp }}/release-keystore.jks
+          SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
         run: flutter build apk --release
 
       - name: Upload APK
