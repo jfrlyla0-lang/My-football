@@ -432,7 +432,7 @@ class ProFootballApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'jaafar.H.L$',
+      title: 'jaafar.H.L\$',
       debugShowCheckedModeBanner: false,
       theme: ThemeData.dark().copyWith(
         scaffoldBackgroundColor: const Color(0xFF070D19),
@@ -1082,7 +1082,7 @@ class _HomeScreenState extends State<HomeScreen> {
     final top3 = evaluated.take(3).toList();
 
     final shareText =
-        '🏆 ورقة اليوم الذهبية (jaafar.H.L$):\n\n'
+        '🏆 ورقة اليوم الذهبية (jaafar.H.L\$):\n\n'
         '${top3.map((e) {
           return '⚽ ${e['match']}\n'
               '📊 ${e['pick']}\n'
@@ -1237,7 +1237,7 @@ class _HomeScreenState extends State<HomeScreen> {
     return Scaffold(
       appBar: AppBar(
         title: const Text(
-          'jaafar.H.L$ ⚽',
+          'jaafar.H.L\$ ⚽',
           style: TextStyle(
             fontWeight: FontWeight.bold,
             fontSize: 16,
