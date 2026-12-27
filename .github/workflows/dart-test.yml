@@ -44,7 +44,10 @@ jobs:
         run: |
           for f in test/poisson_parity_test.dart test/lambda_formula_test.dart; do
             sed -i "s/PACKAGE/${PKG_NAME}/g" "$f"
-            grep -q "package:${PKG_NAME}/main.dart" "$f" || { echo "فشل الاستبدال في $f"; exit 1; }
+            grep -q "package:${PKG_NAME}/main.dart" "$f" || {
+              echo "فشل الاستبدال في $f"
+              exit 1
+            }
           done
 
       - name: Setup Flutter
@@ -95,6 +98,7 @@ jobs:
         run: |
           FP=$(grep -oE '[a-f0-9]{64}' "$RUNNER_TEMP/A/data_report_A.md" | head -1)
           test -n "$FP" || { echo "تعذّر استخراج بصمة A"; exit 1; }
+
           echo "A fingerprint: $FP"
           echo "بصمة A: $FP" >> "$GITHUB_STEP_SUMMARY"
 
@@ -105,6 +109,7 @@ jobs:
           fi
 
           APPROVED=$(node -e "console.log(require('./ci_parity/approved_A_fingerprint.json').fingerprint)")
+
           if [ "$FP" != "$APPROVED" ]; then
             echo "البصمة لا تطابق البصمة المعتمدة"
             exit 1
@@ -119,7 +124,10 @@ jobs:
 
       - name: Export lambda inputs A
         if: steps.approval.outputs.approved == 'true' && success()
-        run: node ci_parity/export_lambda_inputs.mjs "$RUNNER_TEMP/A/dataset_A.jsonl" test/lambda_inputs_A.json
+        run: |
+          node ci_parity/export_lambda_inputs.mjs \
+            "$RUNNER_TEMP/A/dataset_A.jsonl" \
+            test/lambda_inputs_A.json
 
       - name: Run synthetic seal tests
         if: steps.approval.outputs.approved == 'true' && success()
@@ -142,11 +150,21 @@ jobs:
 
       - name: Run cap study maxK 12
         if: steps.approval.outputs.approved == 'true' && success()
-        run: node ci_parity/cap_study.mjs "$RUNNER_TEMP/A/dataset_A.jsonl" --approve "$APPROVED_FP" --expect test/lambda_inputs_A.json --maxk 12
+        run: |
+          node ci_parity/cap_study.mjs \
+            "$RUNNER_TEMP/A/dataset_A.jsonl" \
+            --approve "$APPROVED_FP" \
+            --expect test/lambda_inputs_A.json \
+            --maxk 12
 
       - name: Run cap study maxK 20
         if: steps.approval.outputs.approved == 'true' && success()
-        run: node ci_parity/cap_study.mjs "$RUNNER_TEMP/A/dataset_A.jsonl" --approve "$APPROVED_FP" --expect test/lambda_inputs_A.json --maxk 20
+        run: |
+          node ci_parity/cap_study.mjs \
+            "$RUNNER_TEMP/A/dataset_A.jsonl" \
+            --approve "$APPROVED_FP" \
+            --expect test/lambda_inputs_A.json \
+            --maxk 20
 
       - name: Upload A results
         if: steps.approval.outputs.approved == 'true' && success()
@@ -154,5 +172,6 @@ jobs:
         with:
           name: dataset-A-results
           path: |
-            ${{ runner.temp }}/A/cap_study.maxk12.json
-            ${{ runner.temp }}/A/cap_study.maxk20.json
+            ${{ runner.temp }}/A/dataset_A.cap_study.maxk12.json
+            ${{ runner.temp }}/A/dataset_A.cap_study.maxk20.json
+          if-no-files-found: error
