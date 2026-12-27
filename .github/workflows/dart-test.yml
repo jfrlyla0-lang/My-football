@@ -1,0 +1,52 @@
+name: dart-parity-test
+
+# تشغيل يدوي. يشغّل flutter test على الكود الفعلي في lib/main.dart، وليس على مرجع JavaScript.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  dart-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: "Guard - list every missing project file"
+        run: |
+          missing=()
+          for f in pubspec.yaml lib/main.dart test/poisson_parity_test.dart test/golden_vectors.json; do
+            [ -f "$f" ] || missing+=("$f")
+          done
+          if [ ${#missing[@]} -gt 0 ]; then
+            echo "الملفات الناقصة: ${missing[*]}"
+            exit 1
+          fi
+          echo "كل الملفات المطلوبة موجودة"
+
+      - name: Resolve package name from pubspec
+        run: |
+          NAME=$(grep -E '^name:' pubspec.yaml | head -1 | sed -E 's/^name:[[:space:]]*//; s/[[:space:]]*$//')
+          test -n "$NAME" || { echo "تعذّر قراءة name من pubspec.yaml"; exit 1; }
+          echo "PKG_NAME=$NAME" >> "$GITHUB_ENV"
+          echo "package: $NAME"
+
+      - name: Substitute package placeholder
+        run: |
+          sed -i "s/PACKAGE/${PKG_NAME}/g" test/poisson_parity_test.dart
+          grep -q "package:${PKG_NAME}/main.dart" test/poisson_parity_test.dart || { echo "فشل الاستبدال"; exit 1; }
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Pub get
+        run: flutter pub get
+
+      - name: Run parity tests on the real app code
+        run: flutter test test/poisson_parity_test.dart --reporter expanded
