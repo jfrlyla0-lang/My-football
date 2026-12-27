@@ -1,0 +1,95 @@
+name: collect-espn-dataset
+
+# تشغيل يدوي فقط. لا يكتب أي شيء إلى المستودع، ولا يحتاج أسراراً.
+on:
+  workflow_dispatch:
+    inputs:
+      from:
+        description: 'بداية النطاق YYYY-MM-DD'
+        required: true
+        default: '2026-09-01'
+      to:
+        description: 'نهاية النطاق YYYY-MM-DD (يجب أن تكون في الماضي)'
+        required: true
+        default: '2026-12-26'
+      refresh_listings:
+        description: 'إعادة جلب جداول الفرق ونتائج الأيام من ESPN (الملخصات المحفوظة تبقى)'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read   # قراءة فقط: لا commit ولا push
+
+concurrency:
+  group: espn-collect
+  cancel-in-progress: false
+
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    defaults:
+      run:
+        shell: bash
+        working-directory: collect_kit
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Test code (not data)
+        run: node test.mjs
+
+      # استعادة data/raw من آخر تشغيل سابق (إن وُجد)، فلا تُعاد الطلبات المحفوظة
+      - name: Restore raw cache
+        uses: actions/cache/restore@v4
+        with:
+          path: collect_kit/data/raw
+          key: espn-raw-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            espn-raw-
+
+      # جداول الفرق والأيام قد تكون تغيّرت (مباريات انتهت لاحقاً)؛ الملخصات المكتملة تبقى
+      - name: Drop stale listings when requested
+        if: ${{ inputs.refresh_listings }}
+        run: |
+          node -e "
+          const fs=require('fs');const p='data/raw';if(!fs.existsSync(p)){console.log('no raw');process.exit(0);}
+          let n=0;for(const f of fs.readdirSync(p)){const fp=p+'/'+f;try{const r=JSON.parse(fs.readFileSync(fp,'utf8'));
+          if(/\/(scoreboard|schedule)/.test(r.url)){fs.unlinkSync(fp);n++;}}catch(e){}}
+          console.log('deleted listing files:',n);"
+
+      - name: Collect
+        run: node walkforward.mjs collect --from "${{ inputs.from }}" --to "${{ inputs.to }}" --out data
+
+      - name: Audit
+        run: node walkforward.mjs audit --out data
+
+      - name: Review (independent)
+        run: |
+          set -o pipefail
+          node review_dataset.mjs data | tee review_output.txt
+
+      # يُحفظ الكاش حتى لو فشل الجمع، ليُستأنف لاحقاً
+      - name: Save raw cache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: collect_kit/data/raw
+          key: espn-raw-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Upload dataset artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: espn-dataset-${{ github.run_id }}
+          path: |
+            collect_kit/data/
+            collect_kit/review_output.txt
+          retention-days: 30
+          if-no-files-found: warn
