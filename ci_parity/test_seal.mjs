@@ -179,5 +179,73 @@ ok('T15 بصمة A في --a-only مطابقة للوضع الكامل مع وج�
   assert.equal(fpOnly, fp(A));
 });
 
+// صف A اصطناعي بثلاث مباريات لكل جانب، بمتوسطات صحيحة معروفة مسبقاً
+const diagRow = (id, date, hGf, hGa, aGf, aGa) => ({ id, date, league: 'x', season: 2026, actual: [1, 0], method: 'full-time',
+  home: [1, 2, 3].map(j => ({ id: `${id}h${j}`, date: '2026-09-01T00:00:00.000Z', league: 'x', gf: hGf, ga: hGa })),
+  away: [1, 2, 3].map(j => ({ id: `${id}a${j}`, date: '2026-09-01T00:00:00.000Z', league: 'x', gf: aGf, ga: aGa })) });
+// الحسابات اليدوية: lh = [4,2,7,3] و la = [5,1,6,3]
+const diagA = writeJ('diagA.jsonl', [
+  diagRow('D1', '2026-09-11T18:00:00.000Z', 5, 4, 6, 3),
+  diagRow('D2', '2026-09-12T18:00:00.000Z', 2, 0, 2, 2),
+  diagRow('D3', '2026-09-13T18:00:00.000Z', 8, 5, 7, 6),
+  diagRow('D4', '2026-09-14T18:00:00.000Z', 4, 2, 4, 2),
+]);
+const diagRun = (args) => run('lambda_diagnostics_A.mjs', args);
+
+ok('T16 تشخيص λ: الحد الأدنى والأقصى والمتوسط والوسيط وعدد التجاوزات مطابقة للحساب اليدوي', () => {
+  const r = diagRun([diagA]);
+  assert.equal(r.status, 0, r.stderr);
+  const j = JSON.parse(r.stdout);
+  assert.equal(j.rows, 4);
+  assert.deepEqual([j.lh.min, j.lh.max, j.lh.mean, j.lh.median], [2, 7, 4, 3.5]);
+  assert.deepEqual([j.lh.gt4, j.lh.gt5, j.lh.gt6], [1, 1, 1]);
+  assert.deepEqual([j.la.min, j.la.max, j.la.mean, j.la.median], [1, 6, 3.75, 4]);
+  assert.deepEqual([j.la.gt4, j.la.gt5, j.la.gt6], [2, 1, 0]);
+});
+
+ok('T17 تشخيص λ: عدد المباريات التي يتجاوز فيها أحد الفريقين كل سقف، وعدد λ المتغيرة', () => {
+  const j = JSON.parse(diagRun([diagA]).stdout);
+  assert.deepEqual(j.matches.anyTeamAbove, { cap4: 2, cap5: 1, cap6: 1 });
+  assert.deepEqual(j.lambdaChanged.lh, { cap4: 1, cap5: 1, cap6: 1 });
+  assert.deepEqual(j.lambdaChanged.la, { cap4: 2, cap5: 1, cap6: 0 });
+  assert.deepEqual(j.lambdaChanged.matchesWithAnyChange, j.matches.anyTeamAbove);
+});
+
+ok('T18 تشخيص λ يرفض أي صف من B قبل أي حساب (في JSON وفي Markdown)', () => {
+  const mixedDiag = writeJ('diagMixed.jsonl', [
+    diagRow('D1', '2026-09-11T18:00:00.000Z', 5, 4, 6, 3),
+    diagRow('Bx', '2026-11-02T18:00:00.000Z', 9, 9, 9, 9),
+  ]);
+  const r1 = diagRun([mixedDiag]);
+  assert.equal(r1.status, 4, r1.stderr);
+  assert.equal(r1.stdout.trim(), '', 'لا يجب أن يُطبع أي إحصاء عند رفض B');
+  const r2 = diagRun([mixedDiag, '--md']);
+  assert.equal(r2.status, 4, r2.stderr);
+  assert.equal(r2.stdout.trim(), '');
+});
+
+ok('T19 تشخيص Markdown يعرض الأرقام الصحيحة ولا يحتوي معرّفات B', () => {
+  const r = diagRun([diagA, '--md']);
+  assert.equal(r.status, 0, r.stderr);
+  const out = r.stdout;
+  assert.ok(out.includes('| lh | 4 | 2.000 | 7.000 | 4.000 | 3.500 | 1 | 1 | 1 |'), 'صف lh غير صحيح');
+  assert.ok(out.includes('| la | 4 | 1.000 | 6.000 | 3.750 | 4.000 | 2 | 1 | 0 |'), 'صف la غير صحيح');
+  assert.ok(out.includes('| 4 | 2 | 1 | 2 |'), 'صف السقف 4 غير صحيح');
+  assert.ok(out.includes('| 5 | 1 | 1 | 1 |'), 'صف السقف 5 غير صحيح');
+  assert.ok(out.includes('| 6 | 1 | 1 | 0 |'), 'صف السقف 6 غير صحيح');
+  assert.equal(/\bB[a-z0-9]*\b/.test(out.replace(/[A-Z]{2,}/g, '')), false);
+});
+
+ok('T20 تشخيص ملف فارغ لا يتعطل ويُبلغ عن عدم وجود قيم', () => {
+  const empty = join(tmp, 'empty.jsonl'); writeFileSync(empty, '');
+  const r = diagRun([empty]);
+  assert.equal(r.status, 0, r.stderr);
+  const j = JSON.parse(r.stdout);
+  assert.equal(j.rows, 0);
+  assert.equal(j.lh.n, 0);
+  assert.equal(j.lh.median, null);
+  assert.deepEqual(j.matches.anyTeamAbove, { cap4: 0, cap5: 0, cap6: 0 });
+});
+
 function mkdirSync2(p) { spawnSync('mkdir', ['-p', p]); }
-console.log(`\nنجحت ${passed}/15 اختبارات ختم B (بيانات اصطناعية للكود فقط).`);
+console.log(`\nنجحت ${passed}/20 اختبارات ختم B (بيانات اصطناعية للكود فقط).`);
