@@ -115,14 +115,34 @@ jobs:
               echo "لاعتمادها: أنشئ ملف ci_parity/approved_A_fingerprint.json بالمحتوى التالي ثم شغّل الـWorkflow من جديد:"
               echo ""
               echo "\`\`\`json"
-              echo "{\"A\": \"$ACTUAL\"}"
+              echo "{\"fingerprint\": \"$ACTUAL\"}"
               echo "\`\`\`"
             } >> "$GITHUB_STEP_SUMMARY"
             echo "بصمة A غير معتمدة بعد. انسخ البصمة أعلاه إلى ci_parity/approved_A_fingerprint.json ثم أعد التشغيل."
             echo "approved=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          APPROVED=$(node -e "console.log(JSON.parse(require('fs').readFileSync('ci_parity/approved_A_fingerprint.json','utf8')).A)")
+
+          APPROVED=$(node -e '
+            const fs = require("fs");
+            const file = "ci_parity/approved_A_fingerprint.json";
+            let obj;
+            try {
+              obj = JSON.parse(fs.readFileSync(file, "utf8"));
+            } catch (e) {
+              console.error("ملف الاعتماد ليس JSON صالحاً: " + e.message);
+              process.exit(1);
+            }
+            const value = obj && typeof obj === "object" && !Array.isArray(obj)
+              ? obj.fingerprint
+              : undefined;
+            if (typeof value !== "string" || !/^[0-9a-f]{64}$/.test(value)) {
+              console.error("يجب أن يحتوي الملف على fingerprint بصيغة SHA-256 من 64 خانة.");
+              process.exit(1);
+            }
+            process.stdout.write(value);
+          ')
+
           if [ "$APPROVED" != "$ACTUAL" ]; then
             echo "بصمة A لا تطابق المعتمد. المعتمد: $APPROVED | الفعلية: $ACTUAL"
             echo "**الحالة: فشل. بصمة A لا تطابق المعتمد.**" >> "$GITHUB_STEP_SUMMARY"
