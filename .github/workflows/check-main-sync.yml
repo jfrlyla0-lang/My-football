@@ -1,0 +1,62 @@
+name: check-main-sync
+
+# تحقق فقط: يقارن lib/main.dart في المستودع بالنسخة التي بُني عليها الاقتراح.
+# لا يكتب أي ملف، لا commit، لا push، ولا يعدّل أي شيء.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  BASE_MD5: 354b4fd9e9d28f9b75ea5e51ac7480ef
+  BASE_BYTES: "129626"
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: "Guard - lib/main.dart exists"
+        run: |
+          test -f lib/main.dart || { echo "lib/main.dart غير موجود في المستودع"; exit 1; }
+
+      - name: Compare with the base used for the proposal
+        id: compare
+        run: |
+          CUR_MD5=$(md5sum lib/main.dart | cut -d' ' -f1)
+          CUR_BYTES=$(wc -c < lib/main.dart | tr -d ' ')
+          LINES=$(wc -l < lib/main.dart | tr -d ' ')
+          {
+            echo "### فحص تطابق lib/main.dart"
+            echo ""
+            echo "| البند | المستودع | المتوقع |"
+            echo "|---|---|---|"
+            echo "| MD5 | \`$CUR_MD5\` | \`$BASE_MD5\` |"
+            echo "| الحجم (بايت) | $CUR_BYTES | $BASE_BYTES |"
+            echo "| عدد الأسطر | $LINES | - |"
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$CUR_MD5" = "$BASE_MD5" ] && [ "$CUR_BYTES" = "$BASE_BYTES" ]; then
+            echo "match=true" >> "$GITHUB_OUTPUT"
+            echo "المطابقة مؤكدة: lib/main.dart مطابق للنسخة الأساسية."
+          else
+            echo "match=false" >> "$GITHUB_OUTPUT"
+            echo "عدم تطابق: lib/main.dart يختلف عن النسخة الأساسية. لن يُطبَّق أي تعديل."
+          fi
+
+      - name: Upload current lib/main.dart when different
+        if: steps.compare.outputs.match == 'false'
+        uses: actions/upload-artifact@v4
+        with:
+          name: current-lib-main-dart-${{ github.run_id }}
+          path: lib/main.dart
+          retention-days: 14
+
+      - name: Fail when not identical
+        if: steps.compare.outputs.match == 'false'
+        run: |
+          echo "حمّل الـArtifact باسم current-lib-main-dart وأرسله لي لأحسب الفرق الدقيق."
+          exit 1
