@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       dataset_run_id:
-        description: "ESPN dataset artifact run ID"
-        required: false
-        default: "52052035839"
+        description: 'رقم تشغيل collect الذي يحتوي artifact الـDataset (espn-dataset-<id>)'
+        required: true
+        default: '52052035839'
   pull_request:
 
 permissions:
@@ -21,10 +21,10 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Guard - list every missing project file
+      - name: "Guard - list every missing project file"
         run: |
           missing=()
-          for f in pubspec.yaml lib/main.dart test/poisson_parity_test.dart test/lambda_formula_test.dart test/golden_vectors.json test/dataset_lambda_parity_test.dart; do
+          for f in pubspec.yaml lib/main.dart test/poisson_parity_test.dart test/lambda_formula_test.dart test/golden_vectors.json; do
             [ -f "$f" ] || missing+=("$f")
           done
           if [ ${#missing[@]} -gt 0 ]; then
@@ -44,10 +44,7 @@ jobs:
         run: |
           for f in test/poisson_parity_test.dart test/lambda_formula_test.dart; do
             sed -i "s/PACKAGE/${PKG_NAME}/g" "$f"
-            grep -q "package:${PKG_NAME}/main.dart" "$f" || {
-              echo "فشل الاستبدال في $f"
-              exit 1
-            }
+            grep -q "package:${PKG_NAME}/main.dart" "$f" || { echo "فشل الاستبدال في $f"; exit 1; }
           done
 
       - name: Setup Flutter
@@ -68,68 +65,87 @@ jobs:
   dataset-parity:
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Download ESPN dataset artifact
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Download dataset artifact (read-only, from the collect run)
         uses: actions/download-artifact@v4
         with:
           name: espn-dataset-${{ inputs.dataset_run_id || '52052035839' }}
           path: ${{ runner.temp }}/source
           run-id: ${{ inputs.dataset_run_id || '52052035839' }}
-          github-token: ${{ github.token }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Verify dataset files
+      - name: Verify source dataset exists
         run: |
-          test -f "$RUNNER_TEMP/source/data/dataset.jsonl" || {
-            echo "ملف dataset.jsonl غير موجود في المسار المتوقع"
-            find "$RUNNER_TEMP/source" -maxdepth 4 -type f
-            exit 1
-          }
+          test -f "$RUNNER_TEMP/source/data/dataset.jsonl" || { echo "dataset.jsonl غير موجود في الـArtifact"; exit 1; }
 
-      - name: Split A only
+      - name: Split into A (B content is never written)
+        run: node ci_parity/split_dataset.mjs "$RUNNER_TEMP/source/data" "$RUNNER_TEMP/split" --a-only
+
+      - name: Lambda diagnostics on A (raw λ distribution; A only; no accuracy)
         run: |
-          node ci_parity/split_dataset.mjs --input "$RUNNER_TEMP/source/data" --out "$RUNNER_TEMP/A" --a-only
+          node ci_parity/lambda_diagnostics_A.mjs "$RUNNER_TEMP/split/dataset_A.jsonl" > "$RUNNER_TEMP/split/lambda_diagnostics_A.json"
+          node ci_parity/lambda_diagnostics_A.mjs "$RUNNER_TEMP/split/dataset_A.jsonl" --md >> "$GITHUB_STEP_SUMMARY"
+          cat "$RUNNER_TEMP/split/lambda_diagnostics_A.json"
 
       - name: Verify approved A fingerprint
         id: approval
         run: |
-          FP=$(grep -oE '[a-f0-9]{64}' "$RUNNER_TEMP/A/data_report_A.md" | head -1)
-          test -n "$FP" || { echo "تعذّر استخراج بصمة A"; exit 1; }
-
-          echo "A fingerprint: $FP"
-          echo "بصمة A: $FP" >> "$GITHUB_STEP_SUMMARY"
-
+          ACTUAL=$(grep -oE 'بصمة dataset: [0-9a-f]+' "$RUNNER_TEMP/split/data_report_A.md" | awk '{print $3}')
+          test -n "$ACTUAL" || { echo "تعذّر استخراج بصمة A من تقرير التقسيم"; exit 1; }
+          echo "بصمة A الفعلية: $ACTUAL"
+          {
+            echo "## بصمة A الفعلية"
+            echo ""
+            echo "\`$ACTUAL\`"
+            echo ""
+          } >> "$GITHUB_STEP_SUMMARY"
           if [ ! -f ci_parity/approved_A_fingerprint.json ]; then
-            echo "لا يوجد اعتماد للبصمة بعد. لن يبدأ القياس."
+            {
+              echo "**الحالة: بصمة A غير معتمدة بعد. لم يُشغَّل أي قياس.**"
+              echo ""
+              echo "لاعتمادها: أنشئ ملف ci_parity/approved_A_fingerprint.json بالمحتوى التالي ثم شغّل الـWorkflow من جديد:"
+              echo ""
+              echo "\`\`\`json"
+              echo "{\"A\": \"$ACTUAL\"}"
+              echo "\`\`\`"
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "بصمة A غير معتمدة بعد. انسخ البصمة أعلاه إلى ci_parity/approved_A_fingerprint.json ثم أعد التشغيل."
             echo "approved=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-
-          APPROVED=$(node -e "console.log(require('./ci_parity/approved_A_fingerprint.json').fingerprint)")
-
-          if [ "$FP" != "$APPROVED" ]; then
-            echo "البصمة لا تطابق البصمة المعتمدة"
+          APPROVED=$(node -e "console.log(JSON.parse(require('fs').readFileSync('ci_parity/approved_A_fingerprint.json','utf8')).A)")
+          if [ "$APPROVED" != "$ACTUAL" ]; then
+            echo "بصمة A لا تطابق المعتمد. المعتمد: $APPROVED | الفعلية: $ACTUAL"
+            echo "**الحالة: فشل. بصمة A لا تطابق المعتمد.**" >> "$GITHUB_STEP_SUMMARY"
             exit 1
           fi
-
-          echo "APPROVED_FP=$FP" >> "$GITHUB_ENV"
+          echo "APPROVED_FP=$APPROVED" >> "$GITHUB_ENV"
           echo "approved=true" >> "$GITHUB_OUTPUT"
+          echo "**الحالة: بصمة A مطابقة للمعتمد. يُكمل التشغيل.**" >> "$GITHUB_STEP_SUMMARY"
+          echo "بصمة A مطابقة للمعتمد."
 
-      - name: Delete source dataset
+      - name: Delete full source dataset from runner (A verified; B never needed)
         if: always()
-        run: rm -rf "$RUNNER_TEMP/source"
-
-      - name: Export lambda inputs A
-        if: steps.approval.outputs.approved == 'true' && success()
         run: |
-          node ci_parity/export_lambda_inputs.mjs \
-            "$RUNNER_TEMP/A/dataset_A.jsonl" \
-            test/lambda_inputs_A.json
+          rm -rf "$RUNNER_TEMP/source"
+          rm -f "$RUNNER_TEMP/split/dataset_B.jsonl"
+          test ! -e "$RUNNER_TEMP/source" || { echo "فشل حذف المصدر"; exit 1; }
+          echo "حُذف المصدر الكامل. الخطوات اللاحقة تعتمد على split/dataset_A.jsonl فقط."
 
-      - name: Run synthetic seal tests
+      - name: Export λ inputs from A only
+        if: steps.approval.outputs.approved == 'true' && success()
+        run: node ci_parity/export_lambda_inputs.mjs "$RUNNER_TEMP/split/dataset_A.jsonl" test/lambda_inputs_A.json
+
+      - name: Seal tests (synthetic, code path only)
         if: steps.approval.outputs.approved == 'true' && success()
         run: node ci_parity/test_seal.mjs
 
@@ -144,34 +160,34 @@ jobs:
         if: steps.approval.outputs.approved == 'true' && success()
         run: flutter pub get
 
-      - name: Run dataset lambda parity
+      - name: Substitute package placeholder for dataset test
+        if: steps.approval.outputs.approved == 'true' && success()
+        run: |
+          NAME=$(grep -E '^name:' pubspec.yaml | head -1 | sed -E 's/^name:[[:space:]]*//; s/[[:space:]]*$//')
+          sed -i "s/PACKAGE/${NAME}/g" test/dataset_lambda_parity_test.dart
+          grep -q "package:${NAME}/main.dart" test/dataset_lambda_parity_test.dart || { echo "فشل الاستبدال"; exit 1; }
+
+      - name: Run dataset λ parity (A only)
         if: steps.approval.outputs.approved == 'true' && success()
         run: flutter test test/dataset_lambda_parity_test.dart --reporter expanded
 
-      - name: Run cap study maxK 12
+      - name: Measure A only with cap_study (runs only after parity passes; maxK 12)
         if: steps.approval.outputs.approved == 'true' && success()
         run: |
-          node ci_parity/cap_study.mjs \
-            "$RUNNER_TEMP/A/dataset_A.jsonl" \
-            --approve "$APPROVED_FP" \
-            --expect test/lambda_inputs_A.json \
-            --maxk 12
+          node ci_parity/cap_study.mjs "$RUNNER_TEMP/split/dataset_A.jsonl" --maxk 12 --approve "$APPROVED_FP" --expect test/lambda_inputs_A.json
 
-      - name: Run cap study maxK 20
+      - name: Measure A only with cap_study (maxK 20, separate run)
         if: steps.approval.outputs.approved == 'true' && success()
         run: |
-          node ci_parity/cap_study.mjs \
-            "$RUNNER_TEMP/A/dataset_A.jsonl" \
-            --approve "$APPROVED_FP" \
-            --expect test/lambda_inputs_A.json \
-            --maxk 20
+          node ci_parity/cap_study.mjs "$RUNNER_TEMP/split/dataset_A.jsonl" --maxk 20 --approve "$APPROVED_FP" --expect test/lambda_inputs_A.json
 
-      - name: Upload A results
+      - name: Upload cap_study results (A only, no dataset content)
         if: steps.approval.outputs.approved == 'true' && success()
         uses: actions/upload-artifact@v4
         with:
-          name: dataset-A-results
+          name: cap-study-A-${{ github.run_id }}
           path: |
-            ${{ runner.temp }}/A/dataset_A.cap_study.maxk12.json
-            ${{ runner.temp }}/A/dataset_A.cap_study.maxk20.json
+            ${{ runner.temp }}/split/dataset_A.cap_study.maxk12.json
+            ${{ runner.temp }}/split/dataset_A.cap_study.maxk20.json
+          retention-days: 30
           if-no-files-found: error
