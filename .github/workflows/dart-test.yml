@@ -1,8 +1,9 @@
 name: dart-parity-test
 
-# تشغيل يدوي. يشغّل flutter test على الكود الفعلي في lib/main.dart، وليس على مرجع JavaScript.
+# تشغيل يدوي. يشغّل اختبارات Dart على الكود الفعلي في lib/main.dart (وليس مرجع JavaScript).
 on:
   workflow_dispatch:
+  pull_request:
 
 permissions:
   contents: read
@@ -18,7 +19,7 @@ jobs:
       - name: "Guard - list every missing project file"
         run: |
           missing=()
-          for f in pubspec.yaml lib/main.dart test/poisson_parity_test.dart test/golden_vectors.json; do
+          for f in pubspec.yaml lib/main.dart test/poisson_parity_test.dart test/lambda_formula_test.dart test/golden_vectors.json; do
             [ -f "$f" ] || missing+=("$f")
           done
           if [ ${#missing[@]} -gt 0 ]; then
@@ -36,8 +37,10 @@ jobs:
 
       - name: Substitute package placeholder
         run: |
-          sed -i "s/PACKAGE/${PKG_NAME}/g" test/poisson_parity_test.dart
-          grep -q "package:${PKG_NAME}/main.dart" test/poisson_parity_test.dart || { echo "فشل الاستبدال"; exit 1; }
+          for f in test/poisson_parity_test.dart test/lambda_formula_test.dart; do
+            sed -i "s/PACKAGE/${PKG_NAME}/g" "$f"
+            grep -q "package:${PKG_NAME}/main.dart" "$f" || { echo "فشل الاستبدال في $f"; exit 1; }
+          done
 
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
@@ -48,5 +51,8 @@ jobs:
       - name: Pub get
         run: flutter pub get
 
-      - name: Run parity tests on the real app code
+      - name: Run lambda formula tests
+        run: flutter test test/lambda_formula_test.dart --reporter expanded
+
+      - name: Run Poisson parity tests
         run: flutter test test/poisson_parity_test.dart --reporter expanded
