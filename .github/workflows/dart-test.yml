@@ -1,4 +1,3 @@
-
 name: dart-parity-test
 
 on:
@@ -25,7 +24,7 @@ jobs:
       - name: Guard - list every missing project file
         run: |
           missing=()
-          for f in pubspec.yaml lib/main.dart test/poisson_parity_test.dart test/lambda_formula_test.dart test/golden_vectors.json; do
+          for f in pubspec.yaml lib/main.dart test/poisson_parity_test.dart test/lambda_formula_test.dart test/golden_vectors.json test/dataset_lambda_parity_test.dart; do
             [ -f "$f" ] || missing+=("$f")
           done
           if [ ${#missing[@]} -gt 0 ]; then
@@ -43,7 +42,7 @@ jobs:
 
       - name: Substitute package placeholder
         run: |
-          for f in test/poisson_parity_test.dart test/lambda_formula_test.dart; do
+          for f in test/poisson_parity_test.dart test/lambda_formula_test.dart test/dataset_lambda_parity_test.dart; do
             sed -i "s/PACKAGE/${PKG_NAME}/g" "$f"
             grep -q "package:${PKG_NAME}/main.dart" "$f" || { echo "فشل الاستبدال في $f"; exit 1; }
           done
