@@ -22,7 +22,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: "Guard - list every missing project file"
+      - name: Guard - list every missing project file
         run: |
           missing=()
           for f in pubspec.yaml lib/main.dart test/poisson_parity_test.dart test/lambda_formula_test.dart test/golden_vectors.json; do
@@ -120,7 +120,7 @@ jobs:
 
       - name: Export lambda inputs A
         if: steps.approval.outputs.approved == 'true' && success()
-        run: node ci_parity/export_lambda_inputs.mjs --input "$RUNNER_TEMP/A/dataset_A.jsonl" --out test/lambda_inputs_A.json
+        run: node ci_parity/export_lambda_inputs.mjs "$RUNNER_TEMP/A/dataset_A.jsonl" test/lambda_inputs_A.json
 
       - name: Run synthetic seal tests
         if: steps.approval.outputs.approved == 'true' && success()
