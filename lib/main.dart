@@ -1259,14 +1259,14 @@ final calibrated = calibrateGoalMarkets(
           {'type':'الفرصة المزدوجة','pick':'1X — $homeName أو التعادل','p':grid.doubleChance1X,'penalty':1.5},
           {'type':'الفرصة المزدوجة','pick':'X2 — التعادل أو $awayName','p':grid.doubleChanceX2,'penalty':1.5},
           {'type':'الفرصة المزدوجة','pick':'12 — فوز أحد الفريقين','p':grid.doubleChance12,'penalty':1.5},
-          {'type':'الأهداف 1.5','pick':'أكثر من 1.5 هدف','p':grid.over15,'penalty':2.5},
-          {'type':'الأهداف 1.5','pick':'أقل من 1.5 هدف','p':grid.under15,'penalty':2.5},
-          {'type':'الأهداف 2.5','pick':'أكثر من 2.5 هدف','p':grid.over25,'penalty':2.5},
-          {'type':'الأهداف 2.5','pick':'أقل من 2.5 هدف','p':grid.under25,'penalty':2.5},
-          {'type':'الأهداف 3.5','pick':'أكثر من 3.5 هدف','p':grid.over35,'penalty':2.5},
-          {'type':'الأهداف 3.5','pick':'أقل من 3.5 هدف','p':grid.under35,'penalty':2.5},
-          {'type':'الأهداف 4.5','pick':'أكثر من 4.5 هدف','p':grid.over45,'penalty':2.5},
-          {'type':'الأهداف 4.5','pick':'أقل من 4.5 هدف','p':grid.under45,'penalty':2.5},
+          {'type':'الأهداف 1.5','pick':'أكثر من 1.5 هدف','p':calibrated.over15,'penalty':2.5},
+          {'type':'الأهداف 1.5','pick':'أقل من 1.5 هدف','p':calibrated.under15,'penalty':2.5},
+          {'type':'الأهداف 2.5','pick':'أكثر من 2.5 هدف','p':calibrated.over25,'penalty':2.5},
+          {'type':'الأهداف 2.5','pick':'أقل من 2.5 هدف','p':calibrated.under25,'penalty':2.5},
+          {'type':'الأهداف 3.5','pick':'أكثر من 3.5 هدف','p':calibrated.over35,'penalty':2.5},
+          {'type':'الأهداف 3.5','pick':'أقل من 3.5 هدف','p':calibrated.under35,'penalty':2.5},
+          {'type':'الأهداف 4.5','pick':'أكثر من 4.5 هدف','p':calibrated.over45,'penalty':2.5},
+          {'type':'الأهداف 4.5','pick':'أقل من 4.5 هدف','p':calibrated.under45,'penalty':2.5},
         ];
 
         // لا نختار سوقاً ضعيفاً. التقييم يوازن الاحتمال ومخاطر السوق وجودة العينة.
