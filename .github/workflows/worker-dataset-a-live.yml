@@ -1,0 +1,70 @@
+name: Worker Dataset A Full Live Parity
+
+on:
+  workflow_dispatch:
+    inputs:
+      dataset_run_id:
+        description: Dataset collection run ID
+        required: true
+        default: '52052035839'
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  full-live-parity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Download original dataset artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: espn-dataset-${{ inputs.dataset_run_id }}
+          path: ${{ runner.temp }}/source
+          run-id: ${{ inputs.dataset_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Split A only
+        run: |
+          node ci_parity/split_dataset.mjs \
+            "$RUNNER_TEMP/source/data" \
+            "$RUNNER_TEMP/split" \
+            --a-only
+
+      - name: Verify approved A fingerprint
+        run: |
+          ACTUAL=$(grep -oE 'بصمة dataset: [0-9a-f]+' \
+            "$RUNNER_TEMP/split/data_report_A.md" | awk '{print $3}')
+          APPROVED=$(node -p "require('./ci_parity/approved_A_fingerprint.json').fingerprint")
+          test "$ACTUAL" = "$APPROVED" || {
+            echo "A fingerprint mismatch"
+            exit 1
+          }
+          echo "A fingerprint verified"
+
+      - name: Delete full source dataset
+        run: rm -rf "$RUNNER_TEMP/source"
+
+      - name: Run full live Worker comparison on A only
+        run: |
+          node test/test_worker_dataset_a_live.mjs \
+            "$RUNNER_TEMP/split/dataset_A.jsonl"
+
+      - name: Upload summary
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: worker-dataset-a-live-${{ github.run_id }}
+          path: ${{ runner.temp }}/split/data_report_A.md
+          if-no-files-found: ignore
+          retention-days: 7
