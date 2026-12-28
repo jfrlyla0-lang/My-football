@@ -1,0 +1,31 @@
+
+name: Worker Synthetic Tests
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'worker/**'
+      - 'test/test_worker_synthetic.mjs'
+      - '.github/workflows/worker-test.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Check Worker syntax
+        run: node --check worker/worker.mjs
+
+      - name: Run synthetic tests
+        run: node test/test_worker_synthetic.mjs
