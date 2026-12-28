@@ -2550,7 +2550,13 @@ class _MatchAnalysisScreenState extends State<MatchAnalysisScreen> {
       }
       return;
     }
-
+    final calibrated = calibrateGoalMarkets(
+      over15: grid.over15,
+      over25: grid.over25,
+      over35: grid.over35,
+      over45: grid.over45,
+      btts: grid.btts,
+    );
     // شبكة واحدة موحّدة: كل الاحتمالات من نفس التوزيع المُطبَّع.
     homeWinProb = grid.home;
     drawProb = grid.draw;
