@@ -1246,19 +1246,23 @@ final calibrated = calibrateGoalMarkets(
   over45: grid.over45,
   btts: grid.btts,
 );
-        
+final calibrated1X2 = calibrate1X2(
+  home: grid.home,
+  draw: grid.draw,
+  away: grid.away,
+);        
         final quality = item['dataQuality'] is Map ? item['dataQuality'] : {};
         final hSample = (quality['homeSampleSize'] as num?)?.toDouble() ?? 0;
         final aSample = (quality['awaySampleSize'] as num?)?.toDouble() ?? 0;
         final sampleQuality = (min(hSample, aSample) / 5).clamp(0.0, 1.0).toDouble();
 
         final markets = <Map<String, dynamic>>[
-          {'type':'الفوز 1X2','pick':'فوز $homeName','p':grid.home,'penalty':4.0},
-          {'type':'الفوز 1X2','pick':'التعادل','p':grid.draw,'penalty':4.0},
-          {'type':'الفوز 1X2','pick':'فوز $awayName','p':grid.away,'penalty':4.0},
-          {'type':'الفرصة المزدوجة','pick':'1X — $homeName أو التعادل','p':grid.doubleChance1X,'penalty':1.5},
-          {'type':'الفرصة المزدوجة','pick':'X2 — التعادل أو $awayName','p':grid.doubleChanceX2,'penalty':1.5},
-          {'type':'الفرصة المزدوجة','pick':'12 — فوز أحد الفريقين','p':grid.doubleChance12,'penalty':1.5},
+          {'type':'الفوز 1X2','pick':'فوز $homeName','p':calibrated1X2.home,'penalty':4.0},
+          {'type':'الفوز 1X2','pick':'التعادل','p':calibrated1X2.draw,'penalty':4.0},
+          {'type':'الفوز 1X2','pick':'فوز $awayName','p':calibrated1X2.away,'penalty':4.0},
+          {'type':'الفرصة المزدوجة','pick':'1X — $homeName أو التعادل','p':calibrated1X2.home + calibrated1X2.draw,'penalty':1.5},
+          {'type':'الفرصة المزدوجة','pick':'X2 — التعادل أو $awayName','p':calibrated1X2.draw + calibrated1X2.away,'penalty':1.5},
+          {'type':'الفرصة المزدوجة','pick':'12 — فوز أحد الفريقين','p':calibrated1X2.home + calibrated1X2.away,'penalty':1.5},
           {'type':'الأهداف 1.5','pick':'أكثر من 1.5 هدف','p':calibrated.over15,'penalty':2.5},
           {'type':'الأهداف 1.5','pick':'أقل من 1.5 هدف','p':calibrated.under15,'penalty':2.5},
           {'type':'الأهداف 2.5','pick':'أكثر من 2.5 هدف','p':calibrated.over25,'penalty':2.5},
