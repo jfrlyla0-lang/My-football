@@ -1,4 +1,5 @@
-name: Evaluate Dataset B
+
+name: Evaluate Calibration A on Dataset B
 
 on:
   workflow_dispatch:
@@ -13,7 +14,7 @@ permissions:
   actions: read
 
 jobs:
-  evaluate-b:
+  calibrate-and-evaluate:
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
@@ -40,20 +41,20 @@ jobs:
             "$RUNNER_TEMP/source/data" \
             "$RUNNER_TEMP/split"
 
-      - name: Remove A data
+      - name: Verify A and B files
         run: |
-          rm -f "$RUNNER_TEMP/split/dataset_A.jsonl"
-          rm -f "$RUNNER_TEMP/split/data_report_A.md"
-          rm -rf "$RUNNER_TEMP/source"
+          test -s "$RUNNER_TEMP/split/dataset_A.jsonl"
+          test -s "$RUNNER_TEMP/split/dataset_B.jsonl"
 
-      - name: Evaluate B only
+      - name: Train calibration on A and evaluate on B
         run: |
-          node test/evaluate_dataset_b.mjs \
+          node test/calibrate_and_evaluate_ab.mjs \
+            "$RUNNER_TEMP/split/dataset_A.jsonl" \
             "$RUNNER_TEMP/split/dataset_B.jsonl"
 
-      - name: Upload evaluation report only
+      - name: Upload calibration report
         uses: actions/upload-artifact@v4
         with:
-          name: dataset-B-evaluation-${{ github.run_id }}
-          path: dataset_B_evaluation.json
+          name: calibration-A-evaluation-B-${{ github.run_id }}
+          path: calibration_A_evaluation_B.json
           retention-days: 30
