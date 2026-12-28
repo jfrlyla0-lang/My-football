@@ -2560,7 +2560,7 @@ class _MatchAnalysisScreenState extends State<MatchAnalysisScreen> {
     // شبكة واحدة موحّدة: كل الاحتمالات من نفس التوزيع المُطبَّع.
     homeWinProb = grid.home;
     drawProb = grid.draw;
-    awayWinProb = calibrated.away;
+    awayWinProb = grid.away;
     over15Prob = calibrated.over15;
     under15Prob = calibrated.under15;
     over25Prob = calibrated.over25;
@@ -2572,7 +2572,7 @@ class _MatchAnalysisScreenState extends State<MatchAnalysisScreen> {
     doubleChance1XProb = grid.doubleChance1X;
     doubleChanceX2Prob = grid.doubleChanceX2;
     doubleChance12Prob = grid.doubleChance12;
-    bttsProb = grid.btts;
+    bttsProb = calibrated.btts;
     bestExactScore = grid.bestScore;
 
     final maxProb = max(
