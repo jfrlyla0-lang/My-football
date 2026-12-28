@@ -9,7 +9,7 @@ const args = process.argv.slice(2);
 const file = args[0];
 const opt = k => { const i = args.indexOf('--' + k); return i >= 0 ? args[i + 1] : undefined; };
 const MAXK = Number(opt('maxk') ?? 12);
-const MIN = Number(opt('min') ?? 3);
+const MIN = Number(opt('min') ?? 4);
 const APPROVE = opt('approve');
 const EXPECT = opt('expect');
 const PERIOD_B = '2026-10-17';
