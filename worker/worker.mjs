@@ -367,7 +367,9 @@ function isCurrentOrLaterEvent(event, options = {}) {
 
   const cutoff = beforeDate ? new Date(beforeDate).getTime() : NaN;
 
-  if (!Number.isFinite(cutoff)) return false;
+  // إذا تعذر تحديد موعد المباراة المستهدفة، نستبعد التاريخ غير القابل للتحقق
+  // بدلاً من السماح بإدخال مباراة قد تكون مستقبلية.
+  if (!Number.isFinite(cutoff)) return true;
 
   const when = new Date(event?.date ?? event?.gameDate ?? '').getTime();
 
@@ -500,6 +502,26 @@ function scheduleEvents(schedule) {
   return [];
 }
 
+// دمج جدول الموسم السابق والحالي حسب معرّف المباراة.
+// عند تكرار المعرّف، تكون بيانات الموسم الحالي هي المعتمدة.
+function mergeScheduleEvents(previous, current) {
+  const byId = new Map();
+
+  for (const event of previous || []) {
+    if (event?.id !== null && event?.id !== undefined) {
+      byId.set(String(event.id), event);
+    }
+  }
+
+  for (const event of current || []) {
+    if (event?.id !== null && event?.id !== undefined) {
+      byId.set(String(event.id), event);
+    }
+  }
+
+  return [...byId.values()];
+}
+
 // آخر خمس مباريات مكتملة للفريق، بالترتيب من الأحدث إلى الأقدم.
 // - تُستبعد المباراة الحالية والمستقبلية والتي لا يمكن التحقق من تاريخها.
 // - FT: النتيجة النهائية.
@@ -622,16 +644,42 @@ async function getLastFiveGoalStats(teamId, options = {}) {
     };
   }
 
-  const url =
+  const season = Number(options.season);
+
+  if (!Number.isInteger(season) || season < 1) {
+    return {
+      available: false,
+      sampleSize: 0,
+      matches: [],
+      diagnostics: {
+        error: 'Target season unavailable; history not guessed'
+      }
+    };
+  }
+
+  const base =
     `${ESPN_HOST}/apis/site/v2/sports/soccer/all/teams/${encodeURIComponent(teamId)}/schedule`;
 
-  const schedule = await fetchJson(url, {
-    timeoutMs: 9000,
-    retries: 1
-  });
+  // نجلب الموسم الحالي والسابق كما يفعل collect_kit/walkforward.mjs.
+  const [previous, current] = await Promise.all([
+    fetchJson(`${base}?season=${season - 1}`, {
+      timeoutMs: 9000,
+      retries: 1
+    }),
+    fetchJson(`${base}?season=${season}`, {
+      timeoutMs: 9000,
+      retries: 1
+    })
+  ]);
+
+  const schedule = {
+    events: mergeScheduleEvents(
+      scheduleEvents(previous),
+      scheduleEvents(current)
+    )
+  };
 
   const extracted = await collectTeamMatches(schedule, teamId, options);
-
   const matches = extracted.matches;
   const diagnostics = extracted.diagnostics;
 
@@ -653,12 +701,9 @@ async function getLastFiveGoalStats(teamId, options = {}) {
   return {
     available: true,
     sampleSize: matches.length,
-
     goalsForAverage: Number(scored.toFixed(3)),
     goalsAgainstAverage: Number(conceded.toFixed(3)),
-
     form: matches.map(match => match.result).join('-'),
-
     matches,
     diagnostics
   };
@@ -987,9 +1032,22 @@ async function handlePredictions(url) {
   }
 
   // منع تسرب المباراة الحالية (ونتائج ما بعدها) إلى آخر خمس مباريات.
+  const kickoff = Date.parse(
+    competition?.date || data.header?.date || ''
+  );
+
+  // مطابقة historyGapHours=3 في walkforward: لا نستخدم أي مباراة
+  // وقعت خلال الساعات الثلاث السابقة لموعد المباراة المستهدفة أو بعدها.
+  const beforeDate = Number.isFinite(kickoff)
+    ? new Date(kickoff - 3 * 60 * 60 * 1000).toISOString()
+    : null;
+
   const leakGuard = {
     excludeEventId: url.searchParams.get('fixture'),
-    beforeDate: competition?.date || data.header?.date || null
+    beforeDate,
+    season: Number(
+      data.header?.season?.year ?? competition?.season?.year
+    )
   };
 
   const [homeStats, awayStats] = await Promise.all([
