@@ -1,6 +1,5 @@
 // SYNTHETIC: اختبارات منطق الدوال فقط. البيانات هنا مصطنعة ولا تمثل شكل ESPN الحقيقي.
 import worker from '../worker/worker.mjs';
-import worker from './worker.mjs';
 
 const routes = new Map();
 const calls = [];
