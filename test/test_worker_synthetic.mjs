@@ -1,6 +1,6 @@
 // SYNTHETIC: اختبارات منطق الدوال فقط. البيانات هنا مصطنعة ولا تمثل شكل ESPN الحقيقي.
 import worker from '../worker/worker.mjs';
-
+import assert from 'node:assert/strict';
 const routes = new Map();
 const calls = [];
 globalThis.fetch = async (url) => {
