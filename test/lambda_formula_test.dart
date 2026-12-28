@@ -1,7 +1,7 @@
 // اختبارات معادلة λ قبل المباراة. لا تُشغَّل قبل تطبيق الاستخراج في main.dart (انظر PROPOSED_main_dart_change.md).
 import 'package:flutter_test/flutter_test.dart';
 // BLOCKED: يُستبدل PACKAGE باسم الحزمة من pubspec.yaml أثناء CI.
-import 'package:PACKAGE/main.dart';
+import 'package:my_football_ai/main.dart';
 
 void main() {
   extraChecks();
