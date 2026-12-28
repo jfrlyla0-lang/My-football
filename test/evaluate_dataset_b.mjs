@@ -1,4 +1,3 @@
-
 import { readFileSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { computeGridProbs } from '../ci_parity/poisson_reference.mjs';
@@ -14,12 +13,12 @@ const EPS = 1e-15;
 const MIN_SAMPLE = 4;
 const MAX_K = 12;
 const LAMBDA_CAP = 6;
+const BIN_COUNT = 10;
 
 if (!rows.length) {
   throw new Error('B dataset is empty');
 }
 
-// Verify that every row belongs to the sealed B period
 for (const r of rows) {
   if (!r.date || r.date.slice(0, 10) < CUT) {
     throw new Error(`A row found or invalid date: ${r.id}`);
@@ -43,7 +42,6 @@ for (const r of rows) {
   }
 }
 
-// Average goals, rounded exactly like the Worker and dataset exporter
 const avg = (arr, key) => {
   if (!arr.length) throw new Error(`Empty history for ${key}`);
 
@@ -80,6 +78,33 @@ const markets = {
   'BTTS': { n: 0, brier: 0, logloss: 0 }
 };
 
+const calibration = {};
+
+function addCalibration(name, probability, actual) {
+  const p = Math.max(0, Math.min(1, probability));
+  const index = Math.min(
+    BIN_COUNT - 1,
+    Math.floor(p * BIN_COUNT)
+  );
+
+  calibration[name] ??= Array.from(
+    { length: BIN_COUNT },
+    (_, bin) => ({
+      bin,
+      lower: bin / BIN_COUNT,
+      upper: (bin + 1) / BIN_COUNT,
+      n: 0,
+      meanPredicted: 0,
+      observedRate: 0
+    })
+  );
+
+  const cell = calibration[name][index];
+  cell.n++;
+  cell.meanPredicted += p;
+  cell.observedRate += actual ? 1 : 0;
+}
+
 function addBinary(name, probability, actual) {
   const p = Math.max(EPS, Math.min(1 - EPS, probability));
   const y = actual ? 1 : 0;
@@ -88,6 +113,8 @@ function addBinary(name, probability, actual) {
   metric.n++;
   metric.brier += (p - y) ** 2;
   metric.logloss += -(y ? Math.log(p) : Math.log(1 - p));
+
+  addCalibration(name, p, y);
 }
 
 for (const r of eligible) {
@@ -138,10 +165,19 @@ for (const r of eligible) {
 
   oneXTwo.logloss += -Math.log(probabilities[outcome]);
 
+  ['Home win', 'Draw', 'Away win'].forEach((name, index) => {
+    addCalibration(
+      name,
+      probabilities[index],
+      index === outcome ? 1 : 0
+    );
+  });
+
   addBinary('Over 1.5', grid.over15 / 100, totalGoals > 1);
   addBinary('Over 2.5', grid.over25 / 100, totalGoals > 2);
   addBinary('Over 3.5', grid.over35 / 100, totalGoals > 3);
   addBinary('Over 4.5', grid.over45 / 100, totalGoals > 4);
+
   addBinary(
     'BTTS',
     grid.btts / 100,
@@ -149,7 +185,6 @@ for (const r of eligible) {
   );
 }
 
-// Convert accumulated scores to averages
 for (const metric of Object.values(markets)) {
   if (!metric.n) {
     throw new Error('A market has no evaluated matches');
@@ -159,7 +194,40 @@ for (const metric of Object.values(markets)) {
   metric.logloss /= metric.n;
 }
 
-// Fingerprint must use the same method as split_dataset.mjs
+for (const bins of Object.values(calibration)) {
+  for (const bin of bins) {
+    if (bin.n) {
+      bin.meanPredicted /= bin.n;
+      bin.observedRate /= bin.n;
+    }
+  }
+}
+
+const calibrationSummary = Object.fromEntries(
+  Object.entries(calibration).map(([name, bins]) => {
+    const n = bins.reduce((sum, bin) => sum + bin.n, 0);
+
+    const ece = n
+      ? bins.reduce(
+          (sum, bin) =>
+            sum +
+            (bin.n / n) *
+            Math.abs(bin.meanPredicted - bin.observedRate),
+          0
+        )
+      : null;
+
+    return [
+      name,
+      {
+        n,
+        ece,
+        bins: bins.filter(bin => bin.n > 0)
+      }
+    ];
+  })
+);
+
 const bFingerprint = createHash('sha256')
   .update(JSON.stringify(rows))
   .digest('hex');
@@ -175,7 +243,8 @@ const report = {
   engine: 'poisson-v2',
   maxK: MAX_K,
   lambdaCap: LAMBDA_CAP,
-  metrics: markets
+  metrics: markets,
+  calibration: calibrationSummary
 };
 
 writeFileSync(
