@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 import 'package:intl/intl.dart' as intl;
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'market_calibration.dart';
 
 const String apiBase = 'https://' 'football.shamsy1.workers.dev';
 const String geminiBase = 'https://' 'football.shamsy1.workers.dev/ai';
@@ -1236,8 +1237,16 @@ class _HomeScreenState extends State<HomeScreen> {
         final expH = lam.home.clamp(0.0, 6.0).toDouble();
         final expA = lam.away.clamp(0.0, 6.0).toDouble();
         final grid = computeGridProbs(expH, expA);
-        if (grid == null) return null;
+if (grid == null) return null;
 
+final calibrated = calibrateGoalMarkets(
+  over15: grid.over15,
+  over25: grid.over25,
+  over35: grid.over35,
+  over45: grid.over45,
+  btts: grid.btts,
+);
+        
         final quality = item['dataQuality'] is Map ? item['dataQuality'] : {};
         final hSample = (quality['homeSampleSize'] as num?)?.toDouble() ?? 0;
         final aSample = (quality['awaySampleSize'] as num?)?.toDouble() ?? 0;
