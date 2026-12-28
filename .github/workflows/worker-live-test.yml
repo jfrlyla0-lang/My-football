@@ -1,0 +1,26 @@
+name: Worker Live ESPN Integration
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  live-espn-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Check Worker syntax
+        run: node --check worker/worker.mjs
+
+      - name: Run live ESPN integration test
+        run: node test/test_worker_live_espn.mjs
