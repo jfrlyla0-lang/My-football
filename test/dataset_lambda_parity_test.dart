@@ -4,7 +4,7 @@
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:PACKAGE/main.dart';
+import 'package:my_football_ai/main.dart';
 
 void main() {
   final data = jsonDecode(File('test/lambda_inputs_A.json').readAsStringSync()) as Map<String, dynamic>;
