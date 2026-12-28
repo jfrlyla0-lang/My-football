@@ -357,7 +357,7 @@ const Set<String> kSettleableStatuses = {'FT'};
 
 // إيقاف مؤقت لكل التسوية (المسار عبر /result والمسار عبر الجلب).
 // يبقى false حتى يُنشر تعديل Worker الذي يميّز FT عن AET وPEN ويعتمد نتيجة 90 دقيقة فقط.
-const bool kSettlementEnabled = false;
+const bool kSettlementEnabled = true;
 
 // إصدار المحرك المستخدم في التوقعات الجديدة. التوقعات القديمة تبقى بدون هذا الحقل.
 const String kEngineVersion = 'poisson-v2';
