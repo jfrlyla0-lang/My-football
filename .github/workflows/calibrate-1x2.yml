@@ -1,0 +1,59 @@
+name: Calibrate 1X2 on A and Evaluate on B
+
+on:
+  workflow_dispatch:
+    inputs:
+      dataset_run_id:
+        description: Original ESPN dataset run ID
+        required: true
+        default: '52052035839'
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  calibrate-1x2:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Download original dataset
+        uses: actions/download-artifact@v4
+        with:
+          name: espn-dataset-${{ inputs.dataset_run_id }}
+          path: ${{ runner.temp }}/source
+          run-id: ${{ inputs.dataset_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Split dataset
+        run: |
+          node ci_parity/split_dataset.mjs \
+            "$RUNNER_TEMP/source/data" \
+            "$RUNNER_TEMP/split"
+
+      - name: Verify datasets
+        run: |
+          test -s "$RUNNER_TEMP/split/dataset_A.jsonl"
+          test -s "$RUNNER_TEMP/split/dataset_B.jsonl"
+
+      - name: Train 1X2 calibration on A and evaluate on B
+        run: |
+          node test/calibrate_1x2_ab.mjs \
+            "$RUNNER_TEMP/split/dataset_A.jsonl" \
+            "$RUNNER_TEMP/split/dataset_B.jsonl"
+
+      - name: Upload report
+        uses: actions/upload-artifact@v4
+        with:
+          name: calibration-1x2-${{ github.run_id }}
+          path: calibration_1x2_A_evaluation_B.json
+          retention-days: 30
