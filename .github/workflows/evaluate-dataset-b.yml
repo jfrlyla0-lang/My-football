@@ -1,0 +1,59 @@
+name: Evaluate Dataset B
+
+on:
+  workflow_dispatch:
+    inputs:
+      dataset_run_id:
+        description: Original ESPN dataset run ID
+        required: true
+        default: '52052035839'
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  evaluate-b:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Download original dataset
+        uses: actions/download-artifact@v4
+        with:
+          name: espn-dataset-${{ inputs.dataset_run_id }}
+          path: ${{ runner.temp }}/source
+          run-id: ${{ inputs.dataset_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Split dataset
+        run: |
+          node ci_parity/split_dataset.mjs \
+            "$RUNNER_TEMP/source/data" \
+            "$RUNNER_TEMP/split"
+
+      - name: Remove A data
+        run: |
+          rm -f "$RUNNER_TEMP/split/dataset_A.jsonl"
+          rm -f "$RUNNER_TEMP/split/data_report_A.md"
+          rm -rf "$RUNNER_TEMP/source"
+
+      - name: Evaluate B only
+        run: |
+          node test/evaluate_dataset_b.mjs \
+            "$RUNNER_TEMP/split/dataset_B.jsonl"
+
+      - name: Upload evaluation report only
+        uses: actions/upload-artifact@v4
+        with:
+          name: dataset-B-evaluation-${{ github.run_id }}
+          path: dataset_B_evaluation.json
+          retention-days: 30
