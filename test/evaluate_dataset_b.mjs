@@ -159,9 +159,9 @@ for (const metric of Object.values(markets)) {
   metric.logloss /= metric.n;
 }
 
-// Fingerprint of the exact B rows evaluated
+// Fingerprint must use the same method as split_dataset.mjs
 const bFingerprint = createHash('sha256')
-  .update(rows.map(r => JSON.stringify(r)).join('\n'))
+  .update(JSON.stringify(rows))
   .digest('hex');
 
 const report = {
