@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 // BLOCKED: استبدل PACKAGE باسم الحزمة من pubspec.yaml ثم شغّل flutter test.
-import 'package:PACKAGE/main.dart';
+import 'package:my_football_ai/main.dart';
 
 void main() {
   final golden = jsonDecode(File('test/golden_vectors.json').readAsStringSync()) as Map<String, dynamic>;
