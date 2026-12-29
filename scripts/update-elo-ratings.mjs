@@ -11,7 +11,6 @@ const LEAGUES = [
 
 const K = 20;
 const HOME_ADVANTAGE = 100;
-const DAYS_BACK = 7;
 const CONCURRENCY = 6;
 const MAX_ATTEMPTS = 4;
 
@@ -132,14 +131,26 @@ async function main() {
   ) {
     throw new Error('Invalid Elo seed file; refusing to overwrite it.');
   }
+const now = new Date();
+const dates = [];
 
-  const now = new Date();
-  const dates = [];
+const lastCheck = Date.parse(state.lastCheckedAt || '');
+const fallbackStart = now.getTime() - 7 * 86400000;
 
-  for (let offset = DAYS_BACK; offset >= 0; offset--) {
-    dates.push(utcDate(new Date(now.getTime() - offset * 86400000)));
-  }
+const startTime = Number.isFinite(lastCheck)
+  ? Math.min(lastCheck - 2 * 86400000, now.getTime())
+  : fallbackStart;
 
+const startDate = new Date(startTime);
+startDate.setUTCHours(0, 0, 0, 0);
+
+for (
+  let time = startDate.getTime();
+  time <= now.getTime();
+  time += 86400000
+) {
+  dates.push(utcDate(new Date(time)));
+}
   const tasks = dates.flatMap(date =>
     LEAGUES.map(league => ({ date, league }))
   );
