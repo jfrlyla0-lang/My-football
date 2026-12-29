@@ -131,26 +131,28 @@ async function main() {
   ) {
     throw new Error('Invalid Elo seed file; refusing to overwrite it.');
   }
-const now = new Date();
-const dates = [];
 
-const lastCheck = Date.parse(state.lastCheckedAt || '');
-const fallbackStart = now.getTime() - 7 * 86400000;
+  const now = new Date();
+  const dates = [];
 
-const startTime = Number.isFinite(lastCheck)
-  ? Math.min(lastCheck - 2 * 86400000, now.getTime())
-  : fallbackStart;
+  const lastCheck = Date.parse(state.lastCheckedAt || '');
+  const fallbackStart = now.getTime() - 7 * 86400000;
 
-const startDate = new Date(startTime);
-startDate.setUTCHours(0, 0, 0, 0);
+  const startTime = Number.isFinite(lastCheck)
+    ? Math.min(lastCheck - 2 * 86400000, now.getTime())
+    : fallbackStart;
 
-for (
-  let time = startDate.getTime();
-  time <= now.getTime();
-  time += 86400000
-) {
-  dates.push(utcDate(new Date(time)));
-}
+  const startDate = new Date(startTime);
+  startDate.setUTCHours(0, 0, 0, 0);
+
+  for (
+    let time = startDate.getTime();
+    time <= now.getTime();
+    time += 86400000
+  ) {
+    dates.push(utcDate(new Date(time)));
+  }
+
   const tasks = dates.flatMap(date =>
     LEAGUES.map(league => ({ date, league }))
   );
