@@ -1,0 +1,53 @@
+name: evaluate-venue-a
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  evaluate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Download saved dataset
+        uses: actions/download-artifact@v4
+        with:
+          name: espn-dataset-52628312309
+          run-id: 52628312309
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          repository: ${{ github.repository }}
+          path: collect_kit/data
+
+      - name: Verify dataset files
+        working-directory: collect_kit
+        run: |
+          test -f data/manifest.json
+          test -d data/raw
+          echo "Saved dataset files found."
+
+      - name: Evaluate period A only
+        working-directory: collect_kit
+        run: |
+          node walkforward.mjs evaluate \
+            --out data \
+            --approve 34018edc7fc9dd5237a8884e25b29c0bcef27f5e101d0584a388ffb4473da233
+
+      - name: Upload A comparison report
+        uses: actions/upload-artifact@v4
+        with:
+          name: venue-comparison-period-A
+          path: collect_kit/data/results_A.json
+          if-no-files-found: error
+          retention-days: 30
