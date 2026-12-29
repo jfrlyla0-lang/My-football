@@ -2695,6 +2695,7 @@ class _MatchAnalysisScreenState extends State<MatchAnalysisScreen> {
       // توقع منتهٍ: نستخدم λ المحفوظة كما هي، فتطابق الشبكة التوقع الأصلي.
       expHomeGoals = savedLambdas[0];
       expAwayGoals = savedLambdas[1];
+    
     } else {
       final lamAnalysis = preMatchLambda(
         hGf: hGf,
@@ -2706,9 +2707,51 @@ class _MatchAnalysisScreenState extends State<MatchAnalysisScreen> {
         aAtt: awayAttack,
         aDef: awayDefense,
       )!;
-      // السقف 6 باقٍ في موقعه كما كان، ويُطبَّق على كل قيمة.
-      expHomeGoals = lamAnalysis.home.clamp(0.0, 6.0).toDouble();
-      expAwayGoals = lamAnalysis.away.clamp(0.0, 6.0).toDouble();
+
+      double finalHome = lamAnalysis.home;
+      double finalAway = lamAnalysis.away;
+
+      // تطبيق Elo عند توفر تقييم الفريقين فقط.
+      try {
+        final eloRes = await cfGet(
+          '/elo?home=$homeId&away=$awayId',
+          widget.footballApiKey,
+        );
+
+        if (eloRes.statusCode == 200) {
+          final eloData = safeDecode(eloRes.body, {});
+          final response =
+              eloData is Map ? eloData['response'] : null;
+          final meta = eloData is Map ? eloData['meta'] : null;
+
+          if (response is Map &&
+              meta is Map &&
+              meta['available'] == true &&
+              response['homeRating'] is num &&
+              response['awayRating'] is num) {
+            final adjusted = EloAdjustment.apply(
+              homeLambda: finalHome,
+              awayLambda: finalAway,
+              homeRating:
+                  (response['homeRating'] as num).toDouble(),
+              awayRating:
+                  (response['awayRating'] as num).toDouble(),
+            );
+
+            if (adjusted != null) {
+              finalHome = adjusted[0];
+              finalAway = adjusted[1];
+            }
+          }
+        }
+      } catch (_) {
+        // عند تعذر Elo نحتفظ بتوقع Poisson الأصلي.
+      }
+
+      expHomeGoals =
+          finalHome.clamp(0.0, 6.0).toDouble();
+      expAwayGoals =
+          finalAway.clamp(0.0, 6.0).toDouble();
     }
 
     double calcHomeLambda = expHomeGoals;
