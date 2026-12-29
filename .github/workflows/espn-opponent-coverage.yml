@@ -1,0 +1,31 @@
+name: ESPN Opponent Coverage
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'test/espn_opponent_coverage_v2.mjs'
+      - '.github/workflows/espn-opponent-coverage.yml'
+
+jobs:
+  coverage:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Run coverage test
+        run: |
+          set -o pipefail
+          node test/espn_opponent_coverage_v2.mjs | tee espn-opponent-coverage.json
+
+      - name: Upload report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: espn-opponent-coverage-report
+          path: espn-opponent-coverage.json
+          if-no-files-found: warn
