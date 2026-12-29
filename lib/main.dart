@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
+import 'dart:ui' show ImageFilter;
+import 'package:flutter/foundation.dart' show ValueListenable, ValueNotifier;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
@@ -525,6 +527,12 @@ String errorMessageFrom(dynamic body, {required String fallback}) {
   return fallback;
 }
 
+// يحوّل نص النتيجة المحفوظ "2 - 1" إلى الصيغة نفسها، أو null إن كان غائباً أو تالفاً.
+String? storedExactScoreText(dynamic v) {
+  final s = parseActualScore(v);
+  return s == null ? null : '${s[0]} - ${s[1]}';
+}
+
 void main() => runApp(const ProFootballApp());
 
 class ProFootballApp extends StatelessWidget {
@@ -537,7 +545,11 @@ class ProFootballApp extends StatelessWidget {
       debugShowCheckedModeBanner: false,
       theme: ThemeData.dark().copyWith(
         scaffoldBackgroundColor: const Color(0xFF070D19),
-        primaryColor: const Color(0xFF10B981),
+        primaryColor: kUiPurple,
+        colorScheme: ThemeData.dark().colorScheme.copyWith(
+          primary: kUiPurple,
+          secondary: kUiPurple,
+        ),
         cardColor: const Color(0xFF111A2E),
       ),
       builder: (context, child) => Directionality(
@@ -547,6 +559,128 @@ class ProFootballApp extends StatelessWidget {
       home: const HomeScreen(),
     );
   }
+}
+
+// ===== ألوان وعناصر واجهة مشتركة (للعرض فقط، لا علاقة لها بالحساب) =====
+
+const Color kUiBg = Color(0xFF070D19);
+const Color kUiCard = Color(0xFF111A2E);
+// أخضر = نجاح فقط (صح، تأكيد الحفظ، حالة الاتصال السليمة، الفوز في آخر المباريات).
+const Color kUiSuccess = Color(0xFF10B981);
+const Color kUiPurpleMid = Color(0xFF7C3AED);
+const Color kUiSky = Color(0xFF38BDF8);
+const Color kUiRed = Color(0xFFF87171);
+const Color kUiMuted = Color(0xFF94A3B8);
+const Color kUiPurple = Color(0xFF8B5CF6);
+const Color kUiPurpleSoft = Color(0xFFC4B5FD);
+const Color kUiPurpleDeep = Color(0xFF2E1065);
+
+// بطاقة زجاجية: خلفية شفافة متدرجة وحدّ خفيف، مع تمويه اختياري للخلفية.
+class GlassCard extends StatelessWidget {
+  const GlassCard({
+    super.key,
+    required this.child,
+    this.padding = const EdgeInsets.all(14),
+    this.margin = const EdgeInsets.only(bottom: 10),
+    this.tint,
+    this.borderColor,
+    this.blur = true,
+  });
+
+  final Widget child;
+  final EdgeInsetsGeometry padding;
+  final EdgeInsetsGeometry margin;
+  final Color? tint;
+  final Color? borderColor;
+  final bool blur;
+
+  @override
+  Widget build(BuildContext context) {
+    final Color base = tint ?? Colors.white;
+    final Widget box = Container(
+      padding: padding,
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            base.withOpacity(blur ? 0.16 : 0.12),
+            base.withOpacity(0.04),
+          ],
+        ),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(
+          color: borderColor ?? Colors.white.withOpacity(0.12),
+        ),
+      ),
+      child: child,
+    );
+
+    return Container(
+      margin: margin,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(18),
+        child: blur
+            ? BackdropFilter(
+                filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+                child: box,
+              )
+            : box,
+      ),
+    );
+  }
+}
+
+// شارة صغيرة بلون واحد.
+Widget uiPill(String text, Color color) {
+  return Container(
+    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+    decoration: BoxDecoration(
+      color: color.withOpacity(0.15),
+      borderRadius: BorderRadius.circular(20),
+      border: Border.all(color: color.withOpacity(0.6)),
+    ),
+    child: Text(
+      text,
+      style: TextStyle(
+        color: color,
+        fontSize: 10,
+        fontWeight: FontWeight.bold,
+      ),
+    ),
+  );
+}
+
+// حالة المباراة بلون وكلمة واضحة. الحالات غير المعروفة تظهر كما هي.
+Widget uiStatusPill(String status) {
+  if (kLiveStatuses.contains(status)) return uiPill('مباشر 🔴', kUiRed);
+  if (kFinishedStatuses.contains(status)) return uiPill('منتهية', kUiMuted);
+  if (kPostponedStatuses.contains(status)) {
+    return uiPill('مؤجلة', Colors.amber);
+  }
+  if (status == 'NS') return uiPill('قادمة', kUiSky);
+  return uiPill(status.isEmpty ? 'غير معروفة' : status, kUiMuted);
+}
+
+// شعار الفريق. بدون رابط أو عند فشل التحميل تظهر أيقونة بديلة.
+Widget uiCrest(dynamic url, double size) {
+  final String u = url is String ? url.trim() : '';
+  final Widget fallback = Container(
+    width: size,
+    height: size,
+    decoration: const BoxDecoration(
+      shape: BoxShape.circle,
+      color: Color(0xFF1E293B),
+    ),
+    child: Icon(Icons.shield, size: size * 0.5, color: kUiSky),
+  );
+  if (u.isEmpty) return fallback;
+  return Image.network(
+    u,
+    width: size,
+    height: size,
+    errorBuilder: (_, __, ___) => fallback,
+  );
 }
 
 class HomeScreen extends StatefulWidget {
@@ -563,6 +697,7 @@ class _HomeScreenState extends State<HomeScreen> {
   String clubSearchQuery = '';
 
   final TextEditingController _searchCtrl = TextEditingController();
+  final ValueNotifier<int> _historyRevision = ValueNotifier<int>(0);
 
   List<dynamic> allMatches = [], savedHistory = [];
 
@@ -580,6 +715,7 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void dispose() {
     _searchCtrl.dispose();
+    _historyRevision.dispose();
     super.dispose();
   }
 
@@ -685,6 +821,7 @@ class _HomeScreenState extends State<HomeScreen> {
         try {
           await _selfLearnDual(fetched);
         } catch (_) {}
+        await _reloadHistoryFromStorage();
 
         // تسوية النتائج لا تُنتظر، فلا تؤخر عرض المباريات ولا تؤثر على الجلب.
         _settlePendingResults().catchError((_) {});
@@ -865,6 +1002,7 @@ class _HomeScreenState extends State<HomeScreen> {
       // فشل التسوية لا يؤثر على عرض التطبيق.
     } finally {
       _settling = false;
+      await _reloadHistoryFromStorage();
     }
   }
 
@@ -1044,6 +1182,40 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
+  // يعيد قراءة السجل والأوزان من التخزين، ثم يُعلِم شاشة السجل فوراً بالتغيير.
+  // القراءة صارمة: التخزين التالف يبقى كما هو ولا يُستبدل بشيء.
+  Future<void> _reloadHistoryFromStorage() async {
+    try {
+      final p = await SharedPreferences.getInstance();
+      final hist = readStoredStrict(
+        p.getString('saved_history'),
+        <dynamic>[],
+        (v) => v is List,
+      );
+      final weights = readStoredStrict(
+        p.getString('team_weights_v4'),
+        <String, dynamic>{},
+        (v) => v is Map,
+      );
+      if (!mounted) return;
+
+      setState(() {
+        if (hist is List) savedHistory = hist;
+        if (weights is Map) {
+          teamWeights = Map<String, dynamic>.fromEntries(
+            weights.entries.map(
+              (e) => MapEntry(e.key.toString(), e.value),
+            ),
+          );
+        }
+      });
+
+      _historyRevision.value = _historyRevision.value + 1;
+    } catch (_) {
+      // تعذر القراءة: تبقى البيانات المعروضة كما هي.
+    }
+  }
+
   List<dynamic> get _tabMatchesOnly {
     final now = nowSyria();
     final todayDate = DateTime(now.year, now.month, now.day);
@@ -1142,35 +1314,6 @@ class _HomeScreenState extends State<HomeScreen> {
     if (diff.isNegative) return 'جارية أو بدأت للتو';
 
     return 'متبقي: ${diff.inHours} س و ${diff.inMinutes % 60} د';
-  }
-
-  Widget _teamLogo(String? url) {
-    if (url == null || url.isEmpty) {
-      return const CircleAvatar(
-        radius: 15,
-        backgroundColor: Color(0xFF1E293B),
-        child: Icon(
-          Icons.shield,
-          size: 16,
-          color: Color(0xFF38BDF8),
-        ),
-      );
-    }
-
-    return Image.network(
-      url,
-      width: 30,
-      height: 30,
-      errorBuilder: (_, __, ___) => const CircleAvatar(
-        radius: 15,
-        backgroundColor: Color(0xFF1E293B),
-        child: Icon(
-          Icons.shield,
-          size: 16,
-          color: Color(0xFF38BDF8),
-        ),
-      ),
-    );
   }
 
   Future<void> _showSmartGoldenSheet() async {
@@ -1366,7 +1509,7 @@ final calibrated1X2 = calibrate1X2(
                     Text(displayMatchString(item['match'].toString()), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
                     const SizedBox(height: 6),
                     Text('السوق: ${item['market']}', style: const TextStyle(color: Colors.amber, fontSize: 12)),
-                    Text('الاختيار: ${item['pick']}', style: const TextStyle(color: Color(0xFF10B981), fontSize: 13, fontWeight: FontWeight.bold)),
+                    Text('الاختيار: ${item['pick']}', style: const TextStyle(color: kUiPurple, fontSize: 13, fontWeight: FontWeight.bold)),
                     Text('احتمال النموذج: ${(item['confidence'] as double).toStringAsFixed(1)}%', style: const TextStyle(color: Colors.white, fontSize: 12)),
                     Text('السبب: ${item['reason']}', style: const TextStyle(color: Colors.white70, fontSize: 11)),
                     Text('الأهداف المتوقعة: ${(item['homeExpected'] as double).toStringAsFixed(2)} - ${(item['awayExpected'] as double).toStringAsFixed(2)}', style: const TextStyle(color: Colors.white54, fontSize: 10)),
@@ -1385,7 +1528,7 @@ final calibrated1X2 = calibrate1X2(
               onPressed: () {
                 Clipboard.setData(ClipboardData(text: shareText));
                 Navigator.pop(ctx);
-                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم نسخ البطاقة الذهبية ✅'), backgroundColor: Color(0xFF10B981)));
+                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم نسخ البطاقة الذهبية ✅'), backgroundColor: kUiSuccess));
               },
               icon: const Icon(Icons.copy, color: Colors.amber),
               label: const Text('نسخ للمشاركة', style: TextStyle(color: Colors.amber)),
@@ -1413,8 +1556,8 @@ final calibrated1X2 = calibrate1X2(
             gradient: isSelected
                 ? const LinearGradient(
                     colors: [
-                      Color(0xFF10B981),
-                      Color(0xFF059669),
+                      kUiPurple,
+                      kUiPurpleMid,
                     ],
                   )
                 : null,
@@ -1427,7 +1570,7 @@ final calibrated1X2 = calibrate1X2(
             style: TextStyle(
               fontWeight: FontWeight.bold,
               fontSize: 13,
-              color: isSelected ? Colors.black : Colors.white,
+              color: Colors.white,
             ),
           ),
         ),
@@ -1463,16 +1606,19 @@ final calibrated1X2 = calibrate1X2(
           IconButton(
             icon: const Icon(
               Icons.bar_chart,
-              color: Color(0xFF10B981),
+              color: kUiPurpleSoft,
             ),
+            tooltip: 'سجل الدقة والتعلم',
             onPressed: () => Navigator.push(
               context,
               MaterialPageRoute(
                 builder: (_) => Directionality(
                   textDirection: TextDirection.rtl,
                   child: HistoryScreen(
-                    history: savedHistory,
-                    teamWeights: teamWeights,
+                    revision: _historyRevision,
+                    initialHistory: savedHistory,
+                    initialWeights: teamWeights,
+                    onRefresh: _settlePendingResults,
                   ),
                 ),
               ),
@@ -1480,10 +1626,12 @@ final calibrated1X2 = calibrate1X2(
           ),
           IconButton(
             icon: const Icon(Icons.refresh),
+            tooltip: 'تحديث المباريات',
             onPressed: fetchTodayMatches,
           ),
           IconButton(
             icon: const Icon(Icons.settings),
+            tooltip: 'الإعدادات',
             onPressed: () async {
               await Navigator.push(
                 context,
@@ -1516,7 +1664,7 @@ final calibrated1X2 = calibrate1X2(
                 ),
                 prefixIcon: const Icon(
                   Icons.search,
-                  color: Color(0xFF10B981),
+                  color: kUiPurple,
                 ),
                 suffixIcon: clubSearchQuery.isNotEmpty
                     ? IconButton(
@@ -1528,7 +1676,7 @@ final calibrated1X2 = calibrate1X2(
                       )
                     : null,
                 filled: true,
-                fillColor: const Color(0xFF111A2E),
+                fillColor: kUiCard,
                 contentPadding: const EdgeInsets.symmetric(vertical: 0),
                 border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(14),
@@ -1548,291 +1696,290 @@ final calibrated1X2 = calibrate1X2(
               ],
             ),
           ),
-          if (bubbles.length > 1)
-            SizedBox(
-              height: 50,
-              child: ListView.builder(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 8,
-                  vertical: 4,
-                ),
-                itemCount: bubbles.length,
-                itemBuilder: (ctx, i) {
-                  final b = bubbles[i];
-                  final name = b['name'].toString();
-                  final count = b['count'];
-                  final isSel = selectedLeague == name;
-
-                  return GestureDetector(
-                    onTap: () => setState(() {
-                      selectedLeague = name;
-                    }),
-                    child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 200),
-                      margin: const EdgeInsets.symmetric(horizontal: 4),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 6,
-                      ),
-                      decoration: BoxDecoration(
-                        gradient: isSel
-                            ? const LinearGradient(
-                                colors: [
-                                  Color(0xFF10B981),
-                                  Color(0xFF0EA5E9),
-                                ],
-                              )
-                            : null,
-                        color: isSel ? null : const Color(0xFF111A2E),
-                        borderRadius: BorderRadius.circular(24),
-                        border: Border.all(
-                          color: isSel
-                              ? Colors.transparent
-                              : Colors.white12,
-                        ),
-                      ),
-                      child: Row(
-                        children: [
-                          Text(
-                            displayLeagueName(name),
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.bold,
-                              color: isSel ? Colors.black : Colors.white,
-                            ),
-                          ),
-                          const SizedBox(width: 6),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 6,
-                              vertical: 2,
-                            ),
-                            decoration: BoxDecoration(
-                              color: isSel
-                                  ? Colors.black26
-                                  : const Color(0xFF1E293B),
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                            child: Text(
-                              '$count',
-                              style: TextStyle(
-                                fontSize: 10,
-                                fontWeight: FontWeight.bold,
-                                color: isSel
-                                    ? Colors.black
-                                    : const Color(0xFF10B981),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  );
-                },
-              ),
-            ),
-          if (warningMessage.isNotEmpty)
-            Container(
-              width: double.infinity,
-              margin: const EdgeInsets.fromLTRB(10, 0, 10, 6),
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: Colors.amber.withOpacity(0.12),
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: Colors.amber),
-              ),
-              child: Text(
-                warningMessage,
-                style: const TextStyle(
-                  color: Colors.amber,
-                  fontSize: 12,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-            ),
-          Expanded(
-            child: isLoading && allMatches.isEmpty
-                ? const Center(
-                    child: CircularProgressIndicator(
-                      color: Color(0xFF10B981),
-                    ),
-                  )
-                : errorMessage.isNotEmpty && allMatches.isEmpty
-                    ? Center(
-                        child: Padding(
-                          padding: const EdgeInsets.all(20),
-                          child: Text(
-                            errorMessage,
-                            textAlign: TextAlign.center,
-                          ),
-                        ),
-                      )
-                    : displayed.isEmpty
-                        ? const Center(
-                            child: Text(
-                              'لا توجد مباريات مطابقة حالياً.',
-                              style: TextStyle(color: Colors.grey),
-                            ),
-                          )
-                        : ListView.builder(
-                            padding: const EdgeInsets.all(10),
-                            itemCount: displayed.length,
-                            itemBuilder: (context, index) {
-                              final m = displayed[index];
-                              final dateStr = m['fixture']['date'];
-                              final rawElapsed =
-                                  m['fixture']['status']['elapsed'];
-                              final num? elapsed =
-                                  rawElapsed is num ? rawElapsed : null;
-                              final localTime = tryParseSyria(dateStr) == null
-                                  ? '--:--'
-                                  : formatTimeAr(
-                                      toSyriaTime(dateStr),
-                                    );
-
-                              return Card(
-                                margin: const EdgeInsets.symmetric(
-                                  vertical: 6,
-                                ),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(16),
-                                  side: BorderSide(
-                                    color: Colors.white.withOpacity(0.07),
-                                  ),
-                                ),
-                                child: InkWell(
-                                  borderRadius: BorderRadius.circular(16),
-                                  onTap: () {
-                                    Navigator.push(
-                                      context,
-                                      MaterialPageRoute(
-                                        builder: (_) => Directionality(
-                                          textDirection: TextDirection.rtl,
-                                          child: MatchAnalysisScreen(
-                                            match: m,
-                                            footballApiKey: footballApiKey,
-                                            geminiApiKey: geminiApiKey,
-                                            teamWeights: teamWeights,
-                                          ),
-                                        ),
-                                      ),
-                                    ).then((_) => _loadLocalData());
-                                  },
-                                  child: Padding(
-                                    padding: const EdgeInsets.all(14),
-                                    child: Column(
-                                      children: [
-                                        Row(
-                                          mainAxisAlignment:
-                                              MainAxisAlignment.spaceBetween,
-                                          children: [
-                                            Text(
-                                              '🏆 ${displayLeagueName(m['league']['name'])}',
-                                              style: const TextStyle(
-                                                color: Color(0xFF38BDF8),
-                                                fontSize: 11,
-                                                fontWeight: FontWeight.bold,
-                                              ),
-                                            ),
-                                            Text(
-                                              _countdown(
-                                                dateStr,
-                                                m['fixture']['status']['short'],
-                                                m['goals'],
-                                                elapsed,
-                                              ),
-                                              style: const TextStyle(
-                                                color: Color(0xFF10B981),
-                                                fontSize: 11,
-                                                fontWeight: FontWeight.bold,
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                        const SizedBox(height: 12),
-                                        Row(
-                                          children: [
-                                            Expanded(
-                                              child: Column(
-                                                children: [
-                                                  _teamLogo(
-                                                    m['teams']['home']['logo'],
-                                                  ),
-                                                  const SizedBox(height: 6),
-                                                  Text(
-                                                    displayTeamName(m['teams']['home']['name']),
-                                                    textAlign: TextAlign.center,
-                                                    maxLines: 2,
-                                                    style: const TextStyle(
-                                                      fontWeight:
-                                                          FontWeight.bold,
-                                                      fontSize: 13,
-                                                    ),
-                                                  ),
-                                                ],
-                                              ),
-                                            ),
-                                            Container(
-                                              padding:
-                                                  const EdgeInsets.symmetric(
-                                                horizontal: 12,
-                                                vertical: 6,
-                                              ),
-                                              decoration: BoxDecoration(
-                                                color:
-                                                    const Color(0xFF070D19),
-                                                borderRadius:
-                                                    BorderRadius.circular(10),
-                                                border: Border.all(
-                                                  color: Colors.white10,
-                                                ),
-                                              ),
-                                              child: Text(
-                                                '🕒 $localTime',
-                                                style: const TextStyle(
-                                                  color: Colors.white,
-                                                  fontSize: 12,
-                                                  fontWeight: FontWeight.bold,
-                                                ),
-                                              ),
-                                            ),
-                                            Expanded(
-                                              child: Column(
-                                                children: [
-                                                  _teamLogo(
-                                                    m['teams']['away']['logo'],
-                                                  ),
-                                                  const SizedBox(height: 6),
-                                                  Text(
-                                                    displayTeamName(m['teams']['away']['name']),
-                                                    textAlign: TextAlign.center,
-                                                    maxLines: 2,
-                                                    style: const TextStyle(
-                                                      fontWeight:
-                                                          FontWeight.bold,
-                                                      fontSize: 13,
-                                                    ),
-                                                  ),
-                                                ],
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                              );
-                            },
-                          ),
-          ),
+          if (bubbles.length > 1) _leagueStrip(bubbles),
+          if (warningMessage.isNotEmpty) _warningBanner(warningMessage),
+          Expanded(child: _matchesBody(displayed)),
         ],
       ),
     );
   }
-                    }
-                    class SettingsScreen extends StatefulWidget {
+
+  // شريط الدوريات الأفقي مع عدد المباريات في كل دوري.
+  Widget _leagueStrip(List<Map<String, dynamic>> bubbles) {
+    return SizedBox(
+      height: 50,
+      child: ListView.builder(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        itemCount: bubbles.length,
+        itemBuilder: (ctx, i) {
+          final b = bubbles[i];
+          final name = b['name'].toString();
+          final count = b['count'];
+          final isSel = selectedLeague == name;
+
+          return GestureDetector(
+            onTap: () => setState(() {
+              selectedLeague = name;
+            }),
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 200),
+              margin: const EdgeInsets.symmetric(horizontal: 4),
+              padding: const EdgeInsets.symmetric(
+                horizontal: 14,
+                vertical: 6,
+              ),
+              decoration: BoxDecoration(
+                gradient: isSel
+                    ? const LinearGradient(
+                        colors: [
+                          kUiPurple,
+                          kUiPurpleMid,
+                        ],
+                      )
+                    : null,
+                color: isSel ? null : kUiCard,
+                borderRadius: BorderRadius.circular(24),
+                border: Border.all(
+                  color: isSel ? Colors.transparent : Colors.white12,
+                ),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    displayLeagueName(name),
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.bold,
+                      color: Colors.white,
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 2,
+                    ),
+                    decoration: BoxDecoration(
+                      color: isSel
+                          ? Colors.black26
+                          : const Color(0xFF1E293B),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Text(
+                      '$count',
+                      style: TextStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.bold,
+                        color: isSel ? Colors.white : kUiPurple,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  // رسالة التحديث الجزئي أو تعذّر التحديث مع بقاء البيانات المحفوظة معروضة.
+  Widget _warningBanner(String text) {
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.fromLTRB(10, 0, 10, 6),
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: Colors.amber.withOpacity(0.12),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: Colors.amber),
+      ),
+      child: Text(
+        text,
+        style: const TextStyle(
+          color: Colors.amber,
+          fontSize: 12,
+          fontWeight: FontWeight.bold,
+        ),
+      ),
+    );
+  }
+
+  // قائمة المباريات مع حالات التحميل والخطأ والفراغ.
+  Widget _matchesBody(List<dynamic> displayed) {
+    if (isLoading && allMatches.isEmpty) {
+      return const Center(
+        child: CircularProgressIndicator(color: kUiPurple),
+      );
+    }
+
+    if (errorMessage.isNotEmpty && allMatches.isEmpty) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(20),
+          child: Text(
+            errorMessage,
+            textAlign: TextAlign.center,
+          ),
+        ),
+      );
+    }
+
+    if (displayed.isEmpty) {
+      return const Center(
+        child: Text(
+          'لا توجد مباريات مطابقة حالياً.',
+          style: TextStyle(color: Colors.grey),
+        ),
+      );
+    }
+
+    return ListView.builder(
+      padding: const EdgeInsets.fromLTRB(10, 4, 10, 16),
+      itemCount: displayed.length,
+      itemBuilder: (context, index) => _matchCard(displayed[index]),
+    );
+  }
+
+  // بطاقة مباراة: الدوري وحالتها، الفريقان مع الشعارات، الوقت أو النتيجة، والعد التنازلي.
+  Widget _matchCard(dynamic m) {
+    final dateStr = m['fixture']['date'];
+    final status = m['fixture']['status']['short']?.toString() ?? '';
+    final rawElapsed = m['fixture']['status']['elapsed'];
+    final num? elapsed = rawElapsed is num ? rawElapsed : null;
+    final kick = tryParseSyria(dateStr);
+    final timeText = kick == null ? '--:--' : formatTimeAr(kick);
+    final goals = m['goals'];
+    final showScore = kFinishedStatuses.contains(status) ||
+        kLiveStatuses.contains(status);
+    final centerText = showScore && goals is Map
+        ? '${goals['home'] ?? '-'} - ${goals['away'] ?? '-'}'
+        : '🕒 $timeText';
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(18),
+        onTap: () {
+          Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (_) => Directionality(
+                textDirection: TextDirection.rtl,
+                child: MatchAnalysisScreen(
+                  match: m,
+                  footballApiKey: footballApiKey,
+                  geminiApiKey: geminiApiKey,
+                  teamWeights: teamWeights,
+                ),
+              ),
+            ),
+          ).then((_) => _loadLocalData());
+        },
+        child: GlassCard(
+          margin: EdgeInsets.zero,
+          blur: false,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      '🏆 ${displayLeagueName(m['league']['name'])}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: kUiSky,
+                        fontSize: 11,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  uiStatusPill(status),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: _teamColumn(
+                      m['teams']['home']['name'],
+                      m['teams']['home']['logo'],
+                    ),
+                  ),
+                  Container(
+                    constraints: const BoxConstraints(minWidth: 84),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 6,
+                    ),
+                    decoration: BoxDecoration(
+                      color: kUiBg,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: Colors.white10),
+                    ),
+                    child: Text(
+                      centerText,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 13,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                  Expanded(
+                    child: _teamColumn(
+                      m['teams']['away']['name'],
+                      m['teams']['away']['logo'],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Text(
+                _countdown(dateStr, status, goals, elapsed),
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  color: kUiPurple,
+                  fontSize: 11,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  // عمود الفريق: الشعار فوق الاسم، بنفس المحاذاة في الجهتين.
+  Widget _teamColumn(dynamic rawName, dynamic logo) {
+    return Column(
+      children: [
+        uiCrest(logo, 38),
+        const SizedBox(height: 6),
+        Text(
+          displayTeamName(rawName),
+          textAlign: TextAlign.center,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(
+            fontWeight: FontWeight.bold,
+            fontSize: 13,
+            height: 1.2,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
 
   @override
@@ -1883,7 +2030,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('تم حفظ المفاتيح بنجاح ✅'),
-          backgroundColor: Color(0xFF10B981),
+          backgroundColor: kUiSuccess,
         ),
       );
     }
@@ -1917,7 +2064,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text('تم حفظ النسخة الاحتياطية: ${file.path}'),
-          backgroundColor: const Color(0xFF10B981),
+          backgroundColor: kUiSuccess,
         ),
       );
     }
@@ -1949,7 +2096,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
         setState(() {
           footballStatus = 'اتصال ESPN يعمل بنجاح ✅';
-          footballColor = const Color(0xFF10B981);
+          footballColor = kUiSuccess;
         });
       } else {
         if (!mounted) return;
@@ -2000,7 +2147,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
         setState(() {
           geminiStatus = 'مفتاح Gemini يعمل بنجاح ✅';
-          geminiColor = const Color(0xFF10B981);
+          geminiColor = kUiSuccess;
         });
       } else {
         final err = safeDecode(res.body, {});
@@ -2108,12 +2255,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 label: const Text(
                   'حفظ في الهاتف',
                   style: TextStyle(
-                    color: Colors.black,
+                    color: Colors.white,
                     fontWeight: FontWeight.bold,
                   ),
                 ),
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFF10B981),
+                  backgroundColor: kUiPurple,
                 ),
               ),
             ),
@@ -2253,6 +2400,27 @@ class _MatchAnalysisScreenState extends State<MatchAnalysisScreen> {
         if (ph == null || pa == null) return null;
 
         return [ph, pa];
+      }
+      return null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  // يقرأ النتيجة الدقيقة المحفوظة قبل بداية المباراة، أو null إن لم تُحفظ (سجل قديم).
+  Future<String?> _savedPredictionExactScore(String fixtureId) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final hist = readStoredStrict(
+        prefs.getString('saved_history'),
+        <dynamic>[],
+        (v) => v is List,
+      );
+      if (hist is! List) return null;
+
+      for (final h in hist) {
+        if (h is! Map || h['id']?.toString() != fixtureId) continue;
+        return storedExactScoreText(h['predictedExactScore']);
       }
       return null;
     } catch (_) {
@@ -2431,8 +2599,10 @@ class _MatchAnalysisScreenState extends State<MatchAnalysisScreen> {
 
     // المباراة المنتهية تعرض توقعها الأصلي المحفوظ فقط، ولا يُعاد حسابه بالأوزان الحالية.
     List<double>? savedLambdas;
+    String? savedExact;
     if (kFinishedStatuses.contains(status)) {
       savedLambdas = await _savedPredictionLambdas(fixtureId.toString());
+      savedExact = await _savedPredictionExactScore(fixtureId.toString());
 
       if (savedLambdas == null) {
         if (!mounted) return;
@@ -2583,6 +2753,10 @@ class _MatchAnalysisScreenState extends State<MatchAnalysisScreen> {
     doubleChance12Prob = calibrated1X2.home + calibrated1X2.away;
     bttsProb = calibrated.btts;
     bestExactScore = grid.bestScore;
+    if (savedLambdas != null) {
+      // مباراة منتهية: النتيجة الدقيقة من التوقع المحفوظ وقت حفظه فقط، دون إعادة حسابها.
+      bestExactScore = savedExact ?? 'غير متوفر';
+    }
 
     final maxProb = max(
       homeWinProb,
@@ -2667,6 +2841,10 @@ class _MatchAnalysisScreenState extends State<MatchAnalysisScreen> {
           'predHome': expHomeGoals,
           'predAway': expAwayGoals,
           'pickSide': pickSide,
+          'predictedExactScore': bestExactScore,
+          'predictedOver25Prob': calibrated.over25,
+          'predictedAt': DateTime.now().toUtc().toIso8601String(),
+          'kickoff': widget.match['fixture']?['date']?.toString() ?? '',
           'learned': false,
           'actual': 'قيد الانتظار',
           'engineVersion': kEngineVersion,
@@ -2770,13 +2948,17 @@ class _MatchAnalysisScreenState extends State<MatchAnalysisScreen> {
     }
   }
 
+  // ===== عناصر العرض =====
+
+  // شريط احتمال أفقي مع النسبة المئوية. القيمة تُقيَّد بين 0 و100.
   Widget _probBar(String title, double val, Color color) {
+    final double pct = val.isFinite ? val.clamp(0.0, 100.0).toDouble() : 0.0;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 5),
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Expanded(
                 child: Text(
@@ -2785,10 +2967,11 @@ class _MatchAnalysisScreenState extends State<MatchAnalysisScreen> {
                 ),
               ),
               Text(
-                '${val.toStringAsFixed(1)}%',
+                '${pct.toStringAsFixed(1)}%',
                 style: TextStyle(
                   fontWeight: FontWeight.bold,
                   color: color,
+                  fontSize: 13,
                 ),
               ),
             ],
@@ -2797,7 +2980,7 @@ class _MatchAnalysisScreenState extends State<MatchAnalysisScreen> {
           ClipRRect(
             borderRadius: BorderRadius.circular(6),
             child: LinearProgressIndicator(
-              value: (val / 100).clamp(0.0, 1.0).toDouble(),
+              value: pct / 100,
               minHeight: 8,
               backgroundColor: Colors.white10,
               valueColor: AlwaysStoppedAnimation<Color>(color),
@@ -2808,6 +2991,543 @@ class _MatchAnalysisScreenState extends State<MatchAnalysisScreen> {
     );
   }
 
+  // صف خط أهداف واحد: أكثر من الخط وأقل منه.
+  Widget _lineRow(String line, double over, double under) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'خط $line هدف',
+            style: const TextStyle(
+              fontWeight: FontWeight.bold,
+              fontSize: 12,
+              color: Colors.white70,
+            ),
+          ),
+          _probBar('أكثر من $line', over, kUiPurple),
+          _probBar('أقل من $line', under, kUiSky),
+        ],
+      ),
+    );
+  }
+
+  // بطاقة اختيار (الآمن أو القيمة) بلون مميز.
+  Widget _pickTile({
+    required String title,
+    required String body,
+    required Color color,
+    required String footnote,
+  }) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: color.withOpacity(0.12),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: color.withOpacity(0.6)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            title,
+            style: TextStyle(
+              color: color,
+              fontWeight: FontWeight.bold,
+              fontSize: 12,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            body,
+            style: const TextStyle(
+              fontWeight: FontWeight.bold,
+              fontSize: 13,
+              height: 1.4,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            footnote,
+            style: const TextStyle(color: Colors.white60, fontSize: 10),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // سطر معلومة: عنوان على اليمين وقيمة على اليسار. القيمة غير المتوفرة تظهر باهتة.
+  Widget _infoRow(String label, String value) {
+    final bool missing = value.contains('غير متاح');
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: Text(
+              label,
+              style: const TextStyle(fontSize: 12, color: Colors.white70),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Flexible(
+            child: Text(
+              value,
+              textAlign: TextAlign.end,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.bold,
+                color: missing ? Colors.white38 : Colors.white,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _bullet(String text) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 4),
+      child: Text(
+        '• $text',
+        style: const TextStyle(
+          fontSize: 12,
+          color: Colors.white70,
+          height: 1.4,
+        ),
+      ),
+    );
+  }
+
+  Widget _sectionTitle(String text) {
+    return Text(
+      text,
+      style: const TextStyle(
+        fontWeight: FontWeight.bold,
+        fontSize: 14,
+        color: kUiPurple,
+      ),
+    );
+  }
+
+  Widget _alertBanner(String text) {
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: kUiRed.withOpacity(0.15),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: kUiRed),
+      ),
+      child: Text(
+        text,
+        style: const TextStyle(
+          color: kUiRed,
+          fontWeight: FontWeight.bold,
+          fontSize: 12,
+        ),
+      ),
+    );
+  }
+
+  // رأس المباراة: الدوري والحالة، والفريقان مع الشعارات، وموعد المباراة.
+  Widget _heroCard({
+    required String home,
+    required String away,
+    required dynamic homeLogo,
+    required dynamic awayLogo,
+    required String league,
+    required String time,
+    required String statusShort,
+  }) {
+    return GlassCard(
+      tint: kUiPurple,
+      borderColor: kUiPurple.withOpacity(0.45),
+      child: Column(
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  '🏆 $league',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: kUiSky,
+                    fontSize: 11,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              uiStatusPill(statusShort),
+            ],
+          ),
+          const SizedBox(height: 14),
+          Row(
+            children: [
+              Expanded(child: _heroTeam(home, homeLogo)),
+              Column(
+                children: [
+                  Text(
+                    '🕒 $time',
+                    style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  const Text(
+                    'موعد المباراة',
+                    style: TextStyle(fontSize: 10, color: Colors.white54),
+                  ),
+                ],
+              ),
+              Expanded(child: _heroTeam(away, awayLogo)),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _heroTeam(String name, dynamic logo) {
+    return Column(
+      children: [
+        uiCrest(logo, 52),
+        const SizedBox(height: 8),
+        Text(
+          name,
+          textAlign: TextAlign.center,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(
+            fontWeight: FontWeight.bold,
+            fontSize: 14,
+          ),
+        ),
+      ],
+    );
+  }
+
+  // يظهر عند غياب بيانات كافية: لا توقعات رقمية، مع سبب واضح.
+  Widget _unavailableCard() {
+    return GlassCard(
+      borderColor: Colors.amber.withOpacity(0.5),
+      child: Column(
+        children: [
+          const Icon(Icons.info_outline, color: Colors.amber, size: 36),
+          const SizedBox(height: 8),
+          const Text(
+            'التوقعات الرقمية غير متاحة لهذه المباراة',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            trapAlert.isNotEmpty
+                ? trapAlert
+                : 'لن يتم عرض توقعات رقمية دون بيانات حقيقية كافية.',
+            textAlign: TextAlign.center,
+            style: const TextStyle(color: Colors.white70, fontSize: 13),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // أقسام التوقعات الرقمية: الاختيار الآمن والقيمة، ثم الأسواق بأشرطة أفقية.
+  List<Widget> _predictionSections(String home, String away) {
+    return [
+      if (trapAlert.isNotEmpty) _alertBanner(trapAlert),
+      IntrinsicHeight(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(
+              child: _pickTile(
+                title: '✅ الخيار الآمن',
+                body: safePick,
+                color: kUiPurple,
+                footnote:
+                    'احتمال النموذج ${confidenceScore.toStringAsFixed(1)}%',
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: _pickTile(
+                title: '💎 خيار القيمة',
+                body: valuePick,
+                color: Colors.amber,
+                footnote: 'مقارنة باحتمالات السوق عند توفرها',
+              ),
+            ),
+          ],
+        ),
+      ),
+      const SizedBox(height: 10),
+      GlassCard(
+        tint: kUiPurple,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: _sectionTitle('📊 الاحتمالات (توزيع بواسون)'),
+                ),
+                uiPill(
+                  'أعلى احتمال ${confidenceScore.toStringAsFixed(0)}%',
+                  kUiPurple,
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            _probBar('فوز $home', homeWinProb, kUiPurple),
+            _probBar('التعادل', drawProb, Colors.amber),
+            _probBar('فوز $away', awayWinProb, kUiSky),
+            const Divider(height: 22),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                const Text(
+                  'النتيجة الأقرب',
+                  style: TextStyle(fontSize: 12, color: Colors.white70),
+                ),
+                Text(
+                  bestExactScore,
+                  style: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                const Text(
+                  'الأهداف المتوقعة',
+                  style: TextStyle(fontSize: 12, color: Colors.white70),
+                ),
+                Text(
+                  '${expHomeGoals.toStringAsFixed(2)} - '
+                  '${expAwayGoals.toStringAsFixed(2)}',
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+      GlassCard(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _sectionTitle('⚽ خطوط الأهداف'),
+            const SizedBox(height: 6),
+            _lineRow('1.5', over15Prob, under15Prob),
+            _lineRow('2.5', over25Prob, under25Prob),
+            _lineRow('3.5', over35Prob, under35Prob),
+            _lineRow('4.5', over45Prob, under45Prob),
+          ],
+        ),
+      ),
+      GlassCard(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _sectionTitle('🔀 الفرصة المزدوجة و BTTS'),
+            const SizedBox(height: 6),
+            _probBar(
+              '1X — فوز المضيف أو التعادل',
+              doubleChance1XProb,
+              kUiPurple,
+            ),
+            _probBar(
+              'X2 — التعادل أو فوز الضيف',
+              doubleChanceX2Prob,
+              kUiSky,
+            ),
+            _probBar(
+              '12 — فوز أحد الفريقين',
+              doubleChance12Prob,
+              Colors.amber,
+            ),
+            const Divider(height: 22),
+            _probBar('كلا الفريقين يسجّل', bttsProb, kUiSky),
+            const SizedBox(height: 6),
+            Text(
+              liveInsight,
+              style: const TextStyle(fontSize: 12, color: Colors.white70),
+            ),
+          ],
+        ),
+      ),
+    ];
+  }
+
+  // العينات ومصادر البيانات: أرقام واضحة، والمفقود يُعلَن صراحة.
+  Widget _dataCard() {
+    return GlassCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _sectionTitle('🧪 العينات ومصادر البيانات'),
+          const SizedBox(height: 8),
+          _infoRow(
+            'مباريات المضيف المستخدمة',
+            homeGoalSample > 0 ? '$homeGoalSample' : 'غير متاح من المصدر',
+          ),
+          _infoRow(
+            'مباريات الضيف المستخدمة',
+            awayGoalSample > 0 ? '$awayGoalSample' : 'غير متاح من المصدر',
+          ),
+          _infoRow('الحد الأدنى للعينة', '$_minGoalSample مباريات لكل فريق'),
+          _infoRow(
+            'المواجهات المباشرة',
+            h2hInfo.isNotEmpty ? h2hInfo : 'غير متاح من المصدر',
+          ),
+          const Divider(height: 20),
+          const Text(
+            'مصادر البيانات',
+            style: TextStyle(
+              fontWeight: FontWeight.bold,
+              fontSize: 12,
+              color: Colors.white,
+            ),
+          ),
+          const SizedBox(height: 6),
+          _bullet('المباريات والإحصائيات: ESPN عبر الخادم الوسيط'),
+          _bullet('معدلات الأهداف: آخر خمس مباريات لكل فريق'),
+          _bullet('احتمالات السوق: تُعرض فقط عند توفرها في بيانات الخادم'),
+        ],
+      ),
+    );
+  }
+
+  Widget _espnCard() {
+    return GlassCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _sectionTitle('📈 إحصائيات المباراة من ESPN'),
+          const SizedBox(height: 8),
+          _statLine('الركنيات', _espnStatPair('corners')),
+          _statLine('البطاقات الصفراء', _espnStatPair('yellowCards')),
+          _statLine('البطاقات الحمراء', _espnStatPair('redCards')),
+        ],
+      ),
+    );
+  }
+
+  Widget _injuriesCard() {
+    return GlassCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _sectionTitle('🏥 الإصابات والغيابات (${injuries.length})'),
+          const SizedBox(height: 8),
+          if (injuries.isEmpty)
+            Text(
+              injuriesDataAvailable
+                  ? 'لا توجد إصابات مسجلة في المصدر.'
+                  : 'بيانات الإصابات غير متاحة من المصدر.',
+              style: const TextStyle(color: Colors.white54, fontSize: 12),
+            ),
+          ...injuries.map((i) => _injuryLine(i)),
+        ],
+      ),
+    );
+  }
+
+  Widget _injuryLine(dynamic i) {
+    final player = i['player']?['name'] ?? 'لاعب غير محدد';
+    final team = i['team']?['name'] == null
+        ? 'فريق غير محدد'
+        : displayTeamName(i['team']['name']);
+    final status = i['status'] == null ? '' : ' — ${i['status']}';
+    final details = i['details'] == null ? '' : ' — ${i['details']}';
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 5),
+      child: Text(
+        '• $player ($team)$status$details',
+        style: const TextStyle(fontSize: 13),
+      ),
+    );
+  }
+
+  Widget _aiCard() {
+    return GlassCard(
+      borderColor: kUiPurple.withOpacity(0.4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _sectionTitle('🎙️ تقرير المحلل الرياضي (Gemini AI)'),
+          const SizedBox(height: 10),
+          if (widget.geminiApiKey.isEmpty)
+            const Text(
+              'أضف مفتاح Gemini AI من الإعدادات لتفعيل التحليل الذكي.',
+              style: TextStyle(color: Colors.grey),
+            )
+          else if (loadingAi)
+            const Center(
+              child: CircularProgressIndicator(color: kUiPurple),
+            )
+          else
+            Text(
+              aiPunditAnalysis.isEmpty
+                  ? 'لم يبدأ التحليل بعد.'
+                  : aiPunditAnalysis,
+              style: const TextStyle(height: 1.6),
+            ),
+        ],
+      ),
+    );
+  }
+
+  // الأداء الأخير وسجل الموسم، إن توفرت البيانات من المصدر.
+  Widget _formCard() {
+    return GlassCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _sectionTitle('📋 الأداء الأخير'),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 12,
+            runSpacing: 6,
+            children: [
+              _formBadges('المضيف', homeForm),
+              _formBadges('الضيف', awayForm),
+            ],
+          ),
+          if (recordsInfo.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Text(
+              recordsInfo,
+              style: const TextStyle(
+                color: kUiSky,
+                fontSize: 11,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  // شارات الأداء الأخير: ف = فوز، خ = خسارة، ت = تعادل.
   Widget _formBadges(String label, String formStr) {
     if (formStr.isEmpty) {
       return const SizedBox.shrink();
@@ -2832,8 +3552,8 @@ class _MatchAnalysisScreenState extends State<MatchAnalysisScreen> {
         ),
         ...parts.map((r) {
           final c = r == 'W'
-              ? const Color(0xFF10B981)
-              : (r == 'L' ? Colors.redAccent : Colors.amber);
+              ? kUiSuccess
+              : (r == 'L' ? kUiRed : Colors.amber);
 
           return Container(
             margin: const EdgeInsets.symmetric(horizontal: 2),
@@ -2858,6 +3578,7 @@ class _MatchAnalysisScreenState extends State<MatchAnalysisScreen> {
       ],
     );
   }
+
   // يعرض قيمة الإحصائية كما وردت من ESPN فقط.
   // إذا كانت أي قيمة ناقصة (null) نعرض "غير متاح من المصدر" ولا نحوّلها إلى صفر.
   String _espnStatPair(String key) {
@@ -2879,667 +3600,880 @@ class _MatchAnalysisScreenState extends State<MatchAnalysisScreen> {
   }
 
   Widget _statLine(String label, String value) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-        Text(label, style: const TextStyle(fontSize: 12)),
-        Text(value, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.white)),
-      ]),
-    );
+    return _infoRow(label, value);
   }
 
   @override
   Widget build(BuildContext context) {
-    final home = displayTeamName(widget.match['teams']?['home']?['name']);
-    final away = displayTeamName(widget.match['teams']?['away']?['name']);
+    final homeRaw = widget.match['teams']?['home']?['name'];
+    final awayRaw = widget.match['teams']?['away']?['name'];
+    final home = displayTeamName(homeRaw);
+    final away = displayTeamName(awayRaw);
     final parsedKick = tryParseSyria(widget.match['fixture']?['date']);
-    final syTime = parsedKick == null
-        ? '--:--'
-        : formatTimeAr(parsedKick);
+    final syTime = parsedKick == null ? '--:--' : formatTimeAr(parsedKick);
+    final league = displayLeagueName(widget.match['league']?['name']);
+    final statusShort =
+        widget.match['fixture']?['status']?['short']?.toString() ?? '';
+    final homeLogo = widget.match['teams']?['home']?['logo'];
+    final awayLogo = widget.match['teams']?['away']?['logo'];
 
     return Scaffold(
       appBar: AppBar(
-        title: Text('$home 🆚 $away',
-            style: const TextStyle(fontSize: 15)),
+        title: Text(
+          '$home 🆚 $away',
+          style: const TextStyle(fontSize: 15),
+        ),
         backgroundColor: const Color(0xFF0B1222),
         actions: [
           IconButton(
-            icon: const Icon(Icons.copy, color: Color(0xFF10B981)),
+            icon: const Icon(Icons.copy, color: kUiPurple),
             tooltip: 'نسخ ملخص التحليل',
-            onPressed: () {
-              final summary =
-                  '⚽ $home 🆚 $away ($syTime)\n'
-                  '✅ الخيار الآمن: $safePick\n'
-                  '💎 خيار القيمة: $valuePick\n'
-                  '🎯 النتيجة الأقرب: $bestExactScore\n'
-                  '📊 أعلى احتمال: ${confidenceScore.toStringAsFixed(0)}%';
+            onPressed: analysisDataAvailable
+                ? () {
+                    final summary = '⚽ $home 🆚 $away ($syTime)\n'
+                        '✅ الخيار الآمن: $safePick\n'
+                        '💎 خيار القيمة: $valuePick\n'
+                        '🎯 النتيجة الأقرب: $bestExactScore\n'
+                        '📊 أعلى احتمال: '
+                        '${confidenceScore.toStringAsFixed(0)}%';
 
-              Clipboard.setData(ClipboardData(text: summary));
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                  content: Text('تم نسخ ملخص التحليل ✅'),
-                  backgroundColor: Color(0xFF10B981),
-                ),
-              );
-            },
+                    Clipboard.setData(ClipboardData(text: summary));
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text('تم نسخ ملخص التحليل ✅'),
+                        backgroundColor: kUiSuccess,
+                      ),
+                    );
+                  }
+                : null,
           ),
         ],
       ),
       body: loadingDetails
           ? const Center(
-              child: CircularProgressIndicator(
-                  color: Color(0xFF10B981)))
+              child: CircularProgressIndicator(color: kUiPurple),
+            )
           : SingleChildScrollView(
-                  padding: const EdgeInsets.all(14),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      // عند غياب بيانات الأهداف نخفي التوقعات الرقمية فقط،
-                      // وتبقى بقية الأقسام (الإصابات والإحصائيات) ظاهرة.
-                      if (!analysisDataAvailable)
-                        Card(
-                          margin: const EdgeInsets.only(bottom: 10),
-                          shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(14)),
-                          child: Padding(
-                            padding: const EdgeInsets.all(16),
-                            child: Column(
-                              children: [
-                                const Icon(Icons.info_outline,
-                                    color: Colors.amber, size: 40),
-                                const SizedBox(height: 10),
-                                const Text(
-                                  'التوقعات الرقمية غير متاحة لهذه المباراة',
-                                  textAlign: TextAlign.center,
-                                  style: TextStyle(
-                                      fontSize: 14,
-                                      fontWeight: FontWeight.bold),
-                                ),
-                                const SizedBox(height: 8),
-                                Text(
-                                  trapAlert.isNotEmpty
-                                      ? trapAlert
-                                      : 'لن يتم عرض توقعات رقمية دون بيانات حقيقية كافية.',
-                                  textAlign: TextAlign.center,
-                                  style: const TextStyle(
-                                      color: Colors.white70, fontSize: 13),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-
-                      if (recordsInfo.isNotEmpty ||
-                          homeForm.isNotEmpty ||
-                          awayForm.isNotEmpty)
-                        Card(
-                          margin: const EdgeInsets.only(bottom: 10),
-                          shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(14)),
-                          child: Padding(
-                            padding: const EdgeInsets.all(12),
-                            child: Column(
-                              children: [
-                                if (recordsInfo.isNotEmpty)
-                                  Text(
-                                    recordsInfo,
-                                    style: const TextStyle(
-                                      color: Color(0xFF38BDF8),
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.bold,
-                                    ),
-                                  ),
-                                if (homeForm.isNotEmpty ||
-                                    awayForm.isNotEmpty) ...[
-                                  const SizedBox(height: 8),
-                                  Wrap(
-                                    spacing: 12,
-                                    runSpacing: 6,
-                                    alignment: WrapAlignment.center,
-                                    children: [
-                                      _formBadges('المضيف', homeForm),
-                                      _formBadges('الضيف', awayForm),
-                                    ],
-                                  ),
-                                ],
-                              ],
-                            ),
-                          ),
-                        ),
-
-                      if (analysisDataAvailable && trapAlert.isNotEmpty)
-                        Container(
-                          margin: const EdgeInsets.only(bottom: 10),
-                          padding: const EdgeInsets.all(12),
-                          decoration: BoxDecoration(
-                            color: Colors.redAccent.withOpacity(0.15),
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(color: Colors.redAccent),
-                          ),
-                          child: Text(
-                            trapAlert,
-                            style: const TextStyle(
-                              color: Colors.redAccent,
-                              fontWeight: FontWeight.bold,
-                              fontSize: 12,
-                            ),
-                          ),
-                        ),
-
-                      if (analysisDataAvailable) ...[
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Container(
-                              padding: const EdgeInsets.all(12),
-                              decoration: BoxDecoration(
-                                color: const Color(0xFF10B981)
-                                    .withOpacity(0.12),
-                                borderRadius: BorderRadius.circular(14),
-                                border: Border.all(
-                                    color: const Color(0xFF10B981)),
-                              ),
-                              child: Column(
-                                crossAxisAlignment:
-                                    CrossAxisAlignment.start,
-                                children: [
-                                  const Text(
-                                    '✅ الخيار الآمن',
-                                    style: TextStyle(
-                                      color: Color(0xFF10B981),
-                                      fontWeight: FontWeight.bold,
-                                      fontSize: 12,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 4),
-                                  Text(
-                                    safePick,
-                                    style: const TextStyle(
-                                        fontWeight: FontWeight.bold,
-                                        fontSize: 13),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Container(
-                              padding: const EdgeInsets.all(12),
-                              decoration: BoxDecoration(
-                                color: Colors.amber.withOpacity(0.12),
-                                borderRadius: BorderRadius.circular(14),
-                                border: Border.all(color: Colors.amber),
-                              ),
-                              child: Column(
-                                crossAxisAlignment:
-                                    CrossAxisAlignment.start,
-                                children: [
-                                  const Text(
-                                    '💎 خيار القيمة',
-                                    style: TextStyle(
-                                      color: Colors.amber,
-                                      fontWeight: FontWeight.bold,
-                                      fontSize: 12,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 4),
-                                  Text(
-                                    valuePick,
-                                    style: const TextStyle(
-                                        fontWeight: FontWeight.bold,
-                                        fontSize: 13),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-
-                      const SizedBox(height: 10),
-
-                      Card(
-                        shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(14)),
-                        child: Padding(
-                          padding: const EdgeInsets.all(16),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                mainAxisAlignment:
-                                    MainAxisAlignment.spaceBetween,
-                                children: [
-                                  const Expanded(
-                                    child: Text(
-                                      '📊 الاحتمالات (توزيع بواسون)',
-                                      style: TextStyle(
-                                        fontWeight: FontWeight.bold,
-                                        fontSize: 13,
-                                        color: Color(0xFF10B981),
-                                      ),
-                                    ),
-                                  ),
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                        horizontal: 8, vertical: 3),
-                                    decoration: BoxDecoration(
-                                      color: const Color(0xFF10B981)
-                                          .withOpacity(0.15),
-                                      borderRadius:
-                                          BorderRadius.circular(8),
-                                    ),
-                                    child: Text(
-                                      'أعلى احتمال ${confidenceScore.toStringAsFixed(0)}%',
-                                      style: const TextStyle(
-                                        color: Color(0xFF10B981),
-                                        fontWeight: FontWeight.bold,
-                                        fontSize: 10,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 12),
-                              _probBar(
-                                  'فوز $home',
-                                  homeWinProb,
-                                  const Color(0xFF10B981)),
-                              _probBar(
-                                  'التعادل',
-                                  drawProb,
-                                  Colors.amber),
-                              _probBar(
-                                  'فوز $away',
-                                  awayWinProb,
-                                  const Color(0xFF38BDF8)),
-                              const Divider(height: 24),
-                              Center(
-                                child: Text(
-                                  'النتيجة الأقرب: $bestExactScore',
-                                  style: const TextStyle(
-                                    fontSize: 17,
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                                            const SizedBox(height: 10),
-
-                      Card(
-                        shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(14)),
-                        child: Padding(
-                          padding: const EdgeInsets.all(16),
-                          child: Column(
-                            children: [
-                              const Text(
-                                '⚽ مؤشرات الأهداف والفرصة المزدوجة',
-                                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Color(0xFF10B981)),
-                              ),
-                              const SizedBox(height: 10),
-                              const Align(alignment: Alignment.centerRight, child: Text('خطوط الأهداف', style: TextStyle(color: Colors.amber, fontWeight: FontWeight.bold, fontSize: 12))),
-                              _probBar('أكثر من 1.5 هدف', over15Prob, const Color(0xFF10B981)),
-                              _probBar('أقل من 1.5 هدف', under15Prob, const Color(0xFF38BDF8)),
-                              _probBar('أكثر من 2.5 هدف', over25Prob, const Color(0xFF10B981)),
-                              _probBar('أقل من 2.5 هدف', under25Prob, const Color(0xFF38BDF8)),
-                              _probBar('أكثر من 3.5 هدف', over35Prob, const Color(0xFF10B981)),
-                              _probBar('أقل من 3.5 هدف', under35Prob, const Color(0xFF38BDF8)),
-                              _probBar('أكثر من 4.5 هدف', over45Prob, const Color(0xFF10B981)),
-                              _probBar('أقل من 4.5 هدف', under45Prob, const Color(0xFF38BDF8)),
-                              const Divider(height: 20),
-                              const Align(alignment: Alignment.centerRight, child: Text('الفرصة المزدوجة', style: TextStyle(color: Colors.amber, fontWeight: FontWeight.bold, fontSize: 12))),
-                              _probBar('1X — فوز المضيف أو التعادل', doubleChance1XProb, const Color(0xFF10B981)),
-                              _probBar('X2 — التعادل أو فوز الضيف', doubleChanceX2Prob, const Color(0xFF38BDF8)),
-                              _probBar('12 — فوز أحد الفريقين', doubleChance12Prob, Colors.amber),
-                              const Divider(height: 20),
-                              _probBar('كلا الفريقين يسجّل', bttsProb, const Color(0xFF38BDF8)),
-                              const Divider(height: 18),
-                              Text(
-                                'عدد المباريات المستخدمة لحساب المعدلات: '
-                                'المضيف $homeGoalSample | الضيف $awayGoalSample',
-                                style: const TextStyle(
-                                  fontSize: 11,
-                                  color: Colors.white60,
-                                ),
-                              ),
-                              const SizedBox(height: 6),
-                              Text(
-                                liveInsight,
-                                style: const TextStyle(
-                                  fontSize: 12,
-                                  color: Colors.white70,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                      ],
-
-                      const SizedBox(height: 10),
-
-                      // إحصائيات المباراة من ESPN: قسم مستقل يبقى ظاهراً دائماً.
-                      Card(
-                        shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(14)),
-                        child: Padding(
-                          padding: const EdgeInsets.all(16),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              const Text(
-                                '📈 إحصائيات المباراة من ESPN',
-                                style: TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                  fontSize: 14,
-                                  color: Color(0xFF10B981),
-                                ),
-                              ),
-                              const SizedBox(height: 8),
-                              _statLine('الركنيات', _espnStatPair('corners')),
-                              _statLine('البطاقات الصفراء', _espnStatPair('yellowCards')),
-                              _statLine('البطاقات الحمراء', _espnStatPair('redCards')),
-                            ],
-                          ),
-                        ),
-                      ),
-
-                      const SizedBox(height: 10),
-
-                      Card(
-                        shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(14)),
-                        child: Padding(
-                          padding: const EdgeInsets.all(16),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                '🏥 الإصابات والغيابات (${injuries.length})',
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                  fontSize: 14,
-                                  color: Color(0xFF10B981),
-                                ),
-                              ),
-                              const SizedBox(height: 8),
-                              injuries.isEmpty
-                                  ? Text(
-                                      injuriesDataAvailable ? 'لا توجد إصابات مسجلة في المصدر.' : 'بيانات الإصابات غير متاحة من المصدر.',
-                                      style: TextStyle(color: Colors.grey),
-                                    )
-                                  : Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: injuries.map((i) {
-                                        final player =
-                                            i['player']?['name'] ??
-                                                'لاعب غير محدد';
-                                        final team =
-                                            i['team']?['name'] == null
-                                                ? 'فريق غير محدد'
-                                                : displayTeamName(
-                                                    i['team']['name']);
-                                        return Padding(
-                                          padding:
-                                              const EdgeInsets.only(
-                                                  bottom: 5),
-                                          child: Text(
-                                            '• $player ($team)'
-                                            '${i['status'] == null ? '' : ' — ${i['status']}'}'
-                                            '${i['details'] == null ? '' : ' — ${i['details']}'}',
-                                          ),
-                                        );
-                                      }).toList(),
-                                    ),
-                            ],
-                          ),
-                        ),
-                      ),
-
-                      const SizedBox(height: 10),
-
-                      if (analysisDataAvailable)
-                      Card(
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(14),
-                          side: BorderSide(
-                            color: const Color(0xFF10B981)
-                                .withOpacity(0.4),
-                          ),
-                        ),
-                        child: Padding(
-                          padding: const EdgeInsets.all(16),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              const Text(
-                                '🎙️ تقرير المحلل الرياضي (Gemini AI)',
-                                style: TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                  fontSize: 14,
-                                  color: Color(0xFF10B981),
-                                ),
-                              ),
-                              const SizedBox(height: 10),
-                              if (widget.geminiApiKey.isEmpty)
-                                const Text(
-                                  'أضف مفتاح Gemini AI من الإعدادات لتفعيل التحليل الذكي.',
-                                  style: TextStyle(color: Colors.grey),
-                                )
-                              else if (loadingAi)
-                                const Center(
-                                  child: CircularProgressIndicator(
-                                      color: Color(0xFF10B981)),
-                                )
-                              else
-                                Text(
-                                  aiPunditAnalysis,
-                                  style: const TextStyle(height: 1.6),
-                                ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ],
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _heroCard(
+                    home: home,
+                    away: away,
+                    homeLogo: homeLogo,
+                    awayLogo: awayLogo,
+                    league: league,
+                    time: syTime,
+                    statusShort: statusShort,
                   ),
-                ),
+                  if (homeForm.isNotEmpty ||
+                      awayForm.isNotEmpty ||
+                      recordsInfo.isNotEmpty)
+                    _formCard(),
+                  if (!analysisDataAvailable) _unavailableCard(),
+                  if (analysisDataAvailable)
+                    ..._predictionSections(home, away),
+                  _dataCard(),
+                  _espnCard(),
+                  _injuriesCard(),
+                  if (analysisDataAvailable) _aiCard(),
+                  const SizedBox(height: 8),
+                ],
+              ),
+            ),
     );
   }
 }
 
-class HistoryScreen extends StatelessWidget {
-  final List<dynamic> history;
-  final Map<String, dynamic> teamWeights;
+// ===== شاشة سجل الدقة والتعلم =====
 
+// صف واحد في السجل بعد التحويل للعرض. كل القيم مشتقة من السجل المحفوظ نفسه.
+class _PredRow {
+  const _PredRow({
+    required this.id,
+    required this.homeName,
+    required this.awayName,
+    required this.pickSide,
+    required this.actualSide,
+    required this.actualText,
+    required this.actualTotal,
+    required this.exactPredicted,
+    required this.overPredicted,
+    required this.directionHit,
+    required this.exactHit,
+    required this.goalLineHit,
+    required this.learned,
+    required this.predictedAt,
+    required this.settledAt,
+    required this.kickoff,
+  });
+
+  final String id;
+  final String homeName;
+  final String awayName;
+  final String? pickSide;
+  final String? actualSide;
+  final String? actualText;
+  final int? actualTotal;
+  final String? exactPredicted;
+  final bool? overPredicted;
+  final bool? directionHit;
+  final bool? exactHit;
+  final bool? goalLineHit;
+  final bool learned;
+  final DateTime? predictedAt;
+  final DateTime? settledAt;
+  final DateTime? kickoff;
+}
+
+// أرقام الإحصاء. دقة الاتجاه ودقة النتيجة الدقيقة ودقة الخط تُحسب كل واحدة منفصلة.
+class _HistoryStats {
+  const _HistoryStats({
+    required this.total,
+    required this.pending,
+    required this.correct,
+    required this.wrong,
+    required this.notComparable,
+    required this.exactEvaluated,
+    required this.exactHits,
+    required this.goalEvaluated,
+    required this.goalHits,
+  });
+
+  final int total;
+  final int pending;
+  final int correct;
+  final int wrong;
+  final int notComparable;
+  final int exactEvaluated;
+  final int exactHits;
+  final int goalEvaluated;
+  final int goalHits;
+
+  int get evaluated => correct + wrong;
+
+  double get directionAccuracy =>
+      evaluated == 0 ? 0.0 : correct / evaluated * 100;
+
+  double get exactAccuracy =>
+      exactEvaluated == 0 ? 0.0 : exactHits / exactEvaluated * 100;
+
+  double get goalAccuracy =>
+      goalEvaluated == 0 ? 0.0 : goalHits / goalEvaluated * 100;
+}
+
+DateTime? _parseIsoUtc(dynamic v) {
+  if (v is! String || v.trim().isEmpty) return null;
+  try {
+    return DateTime.parse(v.trim()).toUtc();
+  } catch (_) {
+    return null;
+  }
+}
+
+// تاريخ ووقت بتوقيت دمشق للعرض، أو نص فارغ إن لم تتوفر البيانات.
+String _fmtSyria(DateTime? utc) {
+  if (utc == null) return '';
+  final t = utc.add(const Duration(hours: 3));
+  String two(int n) => n.toString().padLeft(2, '0');
+  return '${t.year}/${two(t.month)}/${two(t.day)} · ${formatTimeAr(t)}';
+}
+
+String? _actualSideOf(int? h, int? a) {
+  if (h == null || a == null) return null;
+  if (h > a) return 'home';
+  if (h < a) return 'away';
+  return 'draw';
+}
+
+String _sideLabel(String? side, String home, String away) {
+  if (side == 'home') return 'فوز $home';
+  if (side == 'away') return 'فوز $away';
+  if (side == 'draw') return 'التعادل';
+  return '—';
+}
+
+String _fraction(int hits, int total) {
+  return total == 0 ? 'لا بيانات' : '$hits/$total';
+}
+
+// يحوّل سجلاً محفوظاً إلى صف عرض. السجل القديم بلا حقول جديدة يبقى صالحاً للعرض.
+_PredRow _rowFrom(Map item) {
+  final matchRaw = item['match']?.toString() ?? '';
+  final parts = matchRaw.split(' vs ');
+  final homeRaw = parts.length == 2 ? parts[0] : matchRaw;
+  final awayRaw = parts.length == 2 ? parts[1] : '';
+
+  final pickRaw = item['pickSide'];
+  final String? pick = (pickRaw == 'home' ||
+          pickRaw == 'draw' ||
+          pickRaw == 'away')
+      ? pickRaw as String
+      : null;
+
+  final learned = item['learned'] == true;
+  final actual = parseActualScore(item['actual']);
+  final int? actualH = actual == null ? null : actual[0];
+  final int? actualA = actual == null ? null : actual[1];
+
+  // التوقع المحفوظ وقت الحفظ فقط، ولا يُعاد حسابه من المحرك الحالي.
+  // السجل القديم بلا هذه الحقول يحصل على null فيُعرض "غير متوفر".
+  final String? exact = storedExactScoreText(item['predictedExactScore']);
+  final double? overProb = validNonNegative(item['predictedOver25Prob']);
+  final bool? over = overProb == null ? null : overProb >= 50;
+
+  final actualSide = _actualSideOf(actualH, actualA);
+  final String? actualText =
+      (actualH != null && actualA != null) ? '$actualH - $actualA' : null;
+  final int? actualTotal =
+      (actualH != null && actualA != null) ? actualH + actualA : null;
+
+  final bool? directionHit = (learned && pick != null && actualSide != null)
+      ? pick == actualSide
+      : null;
+  final bool? exactHit = (learned && exact != null && actualText != null)
+      ? exact == actualText
+      : null;
+  final bool? goalLineHit = (learned && over != null && actualTotal != null)
+      ? over == (actualTotal > 2)
+      : null;
+
+  return _PredRow(
+    id: item['id']?.toString() ?? '',
+    homeName: displayTeamName(homeRaw),
+    awayName: displayTeamName(awayRaw),
+    pickSide: pick,
+    actualSide: actualSide,
+    actualText: actualText,
+    actualTotal: actualTotal,
+    exactPredicted: exact,
+    overPredicted: over,
+    directionHit: directionHit,
+    exactHit: exactHit,
+    goalLineHit: goalLineHit,
+    learned: learned,
+    predictedAt: _parseIsoUtc(item['predictedAt']),
+    settledAt: _parseIsoUtc(item['settledAt']),
+    kickoff: _parseIsoUtc(item['kickoff']),
+  );
+}
+
+// يحسب الإحصاءات. المعرّف المكرر يُحسب مرة واحدة فقط.
+_HistoryStats _statsOf(List<_PredRow> rows) {
+  final seen = <String>{};
+  var total = 0;
+  var pending = 0;
+  var correct = 0;
+  var wrong = 0;
+  var notComparable = 0;
+  var exactEval = 0;
+  var exactHits = 0;
+  var goalEval = 0;
+  var goalHits = 0;
+
+  for (final r in rows) {
+    if (r.id.isNotEmpty && !seen.add(r.id)) continue;
+    total++;
+
+    if (!r.learned) {
+      pending++;
+      continue;
+    }
+
+    if (r.directionHit == true) {
+      correct++;
+    } else if (r.directionHit == false) {
+      wrong++;
+    } else {
+      notComparable++;
+    }
+
+    if (r.exactHit != null) {
+      exactEval++;
+      if (r.exactHit == true) exactHits++;
+    }
+
+    if (r.goalLineHit != null) {
+      goalEval++;
+      if (r.goalLineHit == true) goalHits++;
+    }
+  }
+
+  return _HistoryStats(
+    total: total,
+    pending: pending,
+    correct: correct,
+    wrong: wrong,
+    notComparable: notComparable,
+    exactEvaluated: exactEval,
+    exactHits: exactHits,
+    goalEvaluated: goalEval,
+    goalHits: goalHits,
+  );
+}
+
+class HistoryScreen extends StatefulWidget {
   const HistoryScreen({
     super.key,
-    required this.history,
-    required this.teamWeights,
+    required this.revision,
+    required this.initialHistory,
+    required this.initialWeights,
+    this.onRefresh,
   });
+
+  // يتغيّر عند كل تحديث للتخزين، فتُعاد قراءة السجل فوراً دون إغلاق الشاشة.
+  final ValueListenable<int> revision;
+  final List<dynamic> initialHistory;
+  final Map<String, dynamic> initialWeights;
+
+  // تحديث يدوي: يسوّي النتائج المعلّقة ثم يعيد القراءة.
+  final Future<void> Function()? onRefresh;
+
+  @override
+  State<HistoryScreen> createState() => _HistoryScreenState();
+}
+
+class _HistoryScreenState extends State<HistoryScreen> {
+  late List<dynamic> _history;
+  late Map<String, dynamic> _weights;
+  bool _refreshing = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _history = List<dynamic>.from(widget.initialHistory);
+    _weights = Map<String, dynamic>.from(widget.initialWeights);
+    widget.revision.addListener(_onRevisionChanged);
+    _loadFromStorage();
+  }
+
+  @override
+  void didUpdateWidget(covariant HistoryScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.revision != widget.revision) {
+      oldWidget.revision.removeListener(_onRevisionChanged);
+      widget.revision.addListener(_onRevisionChanged);
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.revision.removeListener(_onRevisionChanged);
+    super.dispose();
+  }
+
+  void _onRevisionChanged() {
+    _loadFromStorage();
+  }
+
+  // يقرأ السجل والأوزان من التخزين. القراءة التالفة لا تستبدل ما هو معروض.
+  Future<void> _loadFromStorage() async {
+    try {
+      final p = await SharedPreferences.getInstance();
+      final hist = readStoredStrict(
+        p.getString('saved_history'),
+        <dynamic>[],
+        (v) => v is List,
+      );
+      final weights = readStoredStrict(
+        p.getString('team_weights_v4'),
+        <String, dynamic>{},
+        (v) => v is Map,
+      );
+      if (!mounted) return;
+
+      setState(() {
+        if (hist is List) _history = List<dynamic>.from(hist);
+        if (weights is Map) {
+          _weights = Map<String, dynamic>.from(weights);
+        }
+      });
+    } catch (_) {
+      // تعذر القراءة: نبقي آخر بيانات معروضة.
+    }
+  }
+
+  Future<void> _refresh() async {
+    if (_refreshing) return;
+    setState(() => _refreshing = true);
+
+    try {
+      final cb = widget.onRefresh;
+      if (cb != null) await cb();
+    } catch (_) {
+      // فشل التسوية لا يمنع عرض السجل المحفوظ.
+    }
+
+    await _loadFromStorage();
+    if (mounted) setState(() => _refreshing = false);
+  }
 
   @override
   Widget build(BuildContext context) {
-    // نحسب الدقة فقط من السجلات المكتملة التي لها توقع ونتيجة فعلية صالحان.
-    // كل مباراة تُحسب مرة واحدة فقط حسب معرّفها.
-    final countedIds = <String>{};
-    int evaluated = 0;
-    int correctWinners = 0;
-
-    for (final item in history) {
-      if (item is! Map || item['learned'] != true) continue;
-
-      final id = item['id']?.toString();
-      final pickSide = item['pickSide'];
-      final actual = parseActualScore(item['actual']);
-
-      // نقيس الاختيار المعروض فعلاً (pickSide).
-      // السجلات القديمة بلا pickSide تبقى محفوظة وتُتجاوز في المقياس فقط.
-      if (id == null ||
-          (pickSide != 'home' && pickSide != 'draw' && pickSide != 'away') ||
-          actual == null) {
-        continue;
-      }
-
-      if (!countedIds.add(id)) continue;
-
-      evaluated++;
-
-      final actualSide = actual[0] > actual[1]
-          ? 'home'
-          : (actual[0] < actual[1] ? 'away' : 'draw');
-
-      if (pickSide == actualSide) {
-        correctWinners++;
-      }
-    }
-
-    final accuracy =
-        evaluated == 0 ? 0.0 : (correctWinners / evaluated) * 100;
-
-    // السجلات وإدخالات الفرق غير الصالحة (غير Map) تُتجاوز في العرض فقط،
-    // ولا تُحذف من التخزين.
-    final validHistory = history.where((h) => h is Map).toList();
-    final learnedTeams = teamWeights.values.where((t) => t is Map).toList();
+    final rows = _history
+        .whereType<Map>()
+        .map(_rowFrom)
+        .toList()
+        .reversed
+        .toList();
+    final stats = _statsOf(rows);
 
     return Scaffold(
+      backgroundColor: kUiBg,
       appBar: AppBar(
-        title: const Text('جدول التقييم والتعلم الذاتي 📊'),
-        backgroundColor: const Color(0xFF0B1222),
+        title: const Text(
+          'سجل الدقة والتعلم 📊',
+          style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+        ),
+        backgroundColor: const Color(0xFF1B1038),
+        actions: [
+          IconButton(
+            tooltip: 'تحديث النتائج',
+            onPressed: _refreshing ? null : _refresh,
+            icon: _refreshing
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: kUiPurpleSoft,
+                    ),
+                  )
+                : const Icon(Icons.sync, color: kUiPurpleSoft),
+          ),
+        ],
       ),
-      body: Column(
-        children: [
-          Container(
-            width: double.infinity,
-            margin: const EdgeInsets.all(12),
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: const Color(0xFF111A2E),
-              borderRadius: BorderRadius.circular(14),
-            ),
-            child: Column(
-              children: [
-                Text(
-                  'دقة اتجاه النتيجة: ${accuracy.toStringAsFixed(1)}%',
-                  style: const TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.bold,
-                    color: Color(0xFF10B981),
+      body: Container(
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [kUiPurpleDeep, kUiBg],
+          ),
+        ),
+        child: RefreshIndicator(
+          color: kUiPurple,
+          onRefresh: _refresh,
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(12, 12, 12, 24),
+            children: [
+              _statsHeader(stats),
+              _accuracyBars(stats),
+              _weightsStrip(),
+              if (rows.isEmpty)
+                GlassCard(
+                  child: const Center(
+                    child: Padding(
+                      padding: EdgeInsets.all(12),
+                      child: Text(
+                        'لا توجد توقعات محفوظة بعد.',
+                        style: TextStyle(color: Colors.white60),
+                      ),
+                    ),
                   ),
                 ),
-                const SizedBox(height: 6),
-                Text(
-                  'الفرق المتعلمة: ${learnedTeams.length} | '
-                  'المباريات المقيمة: $evaluated',
-                  style: const TextStyle(color: Colors.grey),
-                ),
-              ],
+              ...rows.map(_predCard),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  // الرأس: دقة الاتجاه الكبيرة، والصحيحة والخاطئة والمعلّقة.
+  Widget _statsHeader(_HistoryStats s) {
+    return GlassCard(
+      tint: kUiPurple,
+      borderColor: kUiPurple.withOpacity(0.5),
+      child: Column(
+        children: [
+          const Text(
+            'دقة اتجاه النتيجة',
+            style: TextStyle(
+              fontSize: 12,
+              color: kUiPurpleSoft,
+              fontWeight: FontWeight.bold,
             ),
           ),
+          const SizedBox(height: 6),
+          Text(
+            '${s.directionAccuracy.toStringAsFixed(1)}%',
+            style: const TextStyle(
+              fontSize: 34,
+              fontWeight: FontWeight.w900,
+              color: Colors.white,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'من ${s.evaluated} مباراة مُقيّمة (فوز / تعادل / خسارة)',
+            textAlign: TextAlign.center,
+            style: const TextStyle(fontSize: 11, color: Colors.white60),
+          ),
+          const SizedBox(height: 14),
+          Row(
+            children: [
+              Expanded(child: _statTile('صحيحة', '${s.correct}', kUiSuccess)),
+              const SizedBox(width: 8),
+              Expanded(child: _statTile('خاطئة', '${s.wrong}', kUiRed)),
+              const SizedBox(width: 8),
+              Expanded(child: _statTile('معلّقة', '${s.pending}', Colors.amber)),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Text(
+            'غير قابلة للمقارنة: ${s.notComparable} · '
+            'إجمالي السجلات: ${s.total}',
+            style: const TextStyle(fontSize: 11, color: Colors.white54),
+          ),
+        ],
+      ),
+    );
+  }
 
-          if (learnedTeams.isNotEmpty)
-            SizedBox(
-              height: 44,
-              child: ListView.builder(
-                scrollDirection: Axis.horizontal,
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 12),
-                itemCount: learnedTeams.length,
-                itemBuilder: (ctx, i) {
-                  final team = learnedTeams[i];
-                  final teamName = displayTeamName(team['name']);
+  Widget _statTile(String label, String value, Color color) {
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 10),
+      decoration: BoxDecoration(
+        color: color.withOpacity(0.12),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: color.withOpacity(0.45)),
+      ),
+      child: Column(
+        children: [
+          Text(
+            value,
+            style: TextStyle(
+              fontSize: 20,
+              fontWeight: FontWeight.bold,
+              color: color,
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            label,
+            style: const TextStyle(fontSize: 11, color: Colors.white70),
+          ),
+        ],
+      ),
+    );
+  }
 
-                  final attValue =
-                      weightOf(team, 'att');
-                  final defValue =
-                      weightOf(team, 'def');
+  // الدقة بشكل منفصل: الاتجاه، ثم النتيجة الدقيقة، ثم عدد الأهداف.
+  Widget _accuracyBars(_HistoryStats s) {
+    return GlassCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'الدقة بشكل منفصل',
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.bold,
+              color: kUiPurpleSoft,
+            ),
+          ),
+          const SizedBox(height: 12),
+          _accuracyLine(
+            'اتجاه النتيجة (فوز / تعادل / خسارة)',
+            s.directionAccuracy,
+            _fraction(s.correct, s.evaluated),
+          ),
+          _accuracyLine(
+            'النتيجة الدقيقة',
+            s.exactAccuracy,
+            _fraction(s.exactHits, s.exactEvaluated),
+          ),
+          _accuracyLine(
+            'عدد الأهداف (خط 2.5)',
+            s.goalAccuracy,
+            _fraction(s.goalHits, s.goalEvaluated),
+          ),
+          const Text(
+            'النتيجة الدقيقة وعدد الأهداف تُقرآن من التوقع المحفوظ وقت حفظه. '
+            'التوقعات القديمة بلا هذه الحقول لا تدخل في هذين المقياسين.',
+            style: TextStyle(fontSize: 10, color: Colors.white38, height: 1.4),
+          ),
+        ],
+      ),
+    );
+  }
 
-                  final att =
-                      ((attValue - 1.0) * 100).toStringAsFixed(0);
-                  final def =
-                      ((defValue - 1.0) * 100).toStringAsFixed(0);
+  Widget _accuracyLine(String label, double pct, String fraction) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  label,
+                  style: const TextStyle(fontSize: 12, color: Colors.white70),
+                ),
+              ),
+              Text(
+                '${pct.toStringAsFixed(1)}%  ($fraction)',
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.bold,
+                  color: Colors.white,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(6),
+            child: LinearProgressIndicator(
+              value: (pct / 100).clamp(0.0, 1.0).toDouble(),
+              minHeight: 8,
+              backgroundColor: Colors.white10,
+              valueColor: const AlwaysStoppedAnimation<Color>(kUiPurple),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 
-                  return Container(
-                    margin: const EdgeInsets.only(left: 8),
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 10, vertical: 6),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF1E293B),
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(
-                        color: const Color(0xFF10B981)
-                            .withOpacity(0.4),
-                      ),
-                    ),
-                    child: Center(
-                      child: Text(
-                        '$teamName: '
-                        'هجوم $att% | دفاع $def%',
-                        style: const TextStyle(
-                          fontSize: 11,
-                          color: Colors.white,
-                        ),
-                      ),
-                    ),
-                  );
-                },
+  // أوزان الفرق المخزّنة. التوقعات الجديدة لا تستخدمها حالياً.
+  Widget _weightsStrip() {
+    final learned = _weights.values.where((t) => t is Map).toList();
+
+    return GlassCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'أوزان الفرق المخزّنة',
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.bold,
+              color: kUiPurpleSoft,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            kUseLearnedWeights
+                ? 'الأوزان المخزّنة مفعّلة في التوقعات الجديدة.'
+                : 'الوضع الحالي محايد: التوقعات الجديدة تستخدم القيمة 1.0 لكل فريق.',
+            style: const TextStyle(
+              fontSize: 10,
+              color: Colors.white38,
+              height: 1.4,
+            ),
+          ),
+          const SizedBox(height: 8),
+          if (learned.isEmpty)
+            const Text(
+              'لا توجد أوزان مخزّنة بعد.',
+              style: TextStyle(fontSize: 12, color: Colors.white54),
+            )
+          else
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: learned.map((t) => _weightChip(t as Map)).toList(),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _weightChip(Map team) {
+    final att = ((weightOf(team, 'att') - 1.0) * 100).toStringAsFixed(0);
+    final def = ((weightOf(team, 'def') - 1.0) * 100).toStringAsFixed(0);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: const Color(0xFF1E293B),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: kUiPurple.withOpacity(0.4)),
+      ),
+      child: Text(
+        '${displayTeamName(team['name'])}: هجوم $att% | دفاع $def%',
+        style: const TextStyle(fontSize: 11, color: Colors.white),
+      ),
+    );
+  }
+
+  // بطاقة توقع: الفريقان، وحالة الاتجاه، ومقارنة التوقع بالفعلي، والتواريخ.
+  Widget _predCard(_PredRow r) {
+    final Color accent;
+    final String badge;
+    if (!r.learned) {
+      accent = Colors.amber;
+      badge = 'معلّقة';
+    } else if (r.directionHit == null) {
+      accent = Colors.white38;
+      badge = 'غير مقيّمة';
+    } else if (r.directionHit == true) {
+      accent = kUiSuccess;
+      badge = 'اتجاه صحيح';
+    } else {
+      accent = kUiRed;
+      badge = 'اتجاه خاطئ';
+    }
+
+    final predictedWinner = r.pickSide == null
+        ? 'غير متوفر'
+        : _sideLabel(r.pickSide, r.homeName, r.awayName);
+    final actualWinner = r.actualSide == null
+        ? 'بانتظار النتيجة'
+        : _sideLabel(r.actualSide, r.homeName, r.awayName);
+    final predictedExact = r.exactPredicted ?? 'غير متوفر';
+    final actualExact = r.actualText ?? 'بانتظار النتيجة';
+    final predictedGoals = r.overPredicted == null
+        ? 'غير متوفر'
+        : (r.overPredicted! ? 'أكثر من 2.5' : 'أقل من 2.5');
+    final actualGoals = r.actualTotal == null
+        ? 'بانتظار النتيجة'
+        : (r.actualTotal! > 2 ? 'أكثر من 2.5' : 'أقل من 2.5');
+
+    final kick = _fmtSyria(r.kickoff);
+    final predicted = _fmtSyria(r.predictedAt);
+    final settled = _fmtSyria(r.settledAt);
+    final dateLines = <String>[
+      if (kick.isNotEmpty) 'موعد المباراة: $kick',
+      if (predicted.isNotEmpty) 'تاريخ التوقع: $predicted',
+      if (settled.isNotEmpty) 'تاريخ التسوية: $settled',
+    ];
+
+    return GlassCard(
+      borderColor: accent.withOpacity(0.55),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  '${r.homeName}  ضد  ${r.awayName}',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 13,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              uiPill(badge, accent),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: const [
+              Expanded(flex: 3, child: SizedBox.shrink()),
+              Expanded(
+                flex: 3,
+                child: Text(
+                  'توقعك / النموذج',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 10, color: Colors.white54),
+                ),
+              ),
+              Expanded(
+                flex: 3,
+                child: Text(
+                  'الفعلي',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 10, color: Colors.white54),
+                ),
+              ),
+              SizedBox(width: 24),
+            ],
+          ),
+          const Divider(height: 12),
+          _compareLine(
+            'الفائز / التعادل',
+            predictedWinner,
+            actualWinner,
+            r.directionHit,
+          ),
+          _compareLine(
+            'النتيجة الدقيقة',
+            predictedExact,
+            actualExact,
+            r.exactHit,
+          ),
+          _compareLine(
+            'الأهداف (خط 2.5)',
+            predictedGoals,
+            actualGoals,
+            r.goalLineHit,
+          ),
+          const SizedBox(height: 6),
+          Text(
+            dateLines.isEmpty
+                ? 'التاريخ غير محفوظ في هذا السجل القديم'
+                : dateLines.join('\n'),
+            style: const TextStyle(
+              fontSize: 10,
+              color: Colors.white54,
+              height: 1.5,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // سطر مقارنة: التوقع في عمود والفعلي في عمود، وأيقونة تبيّن الإصابة أو الخطأ.
+  Widget _compareLine(String label, String predicted, String actual, bool? hit) {
+    final IconData icon;
+    final Color color;
+    if (hit == null) {
+      icon = Icons.remove_circle_outline;
+      color = Colors.white38;
+    } else if (hit) {
+      icon = Icons.check_circle;
+      color = kUiSuccess;
+    } else {
+      icon = Icons.cancel;
+      color = kUiRed;
+    }
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Row(
+        children: [
+          Expanded(
+            flex: 3,
+            child: Text(
+              label,
+              style: const TextStyle(fontSize: 11, color: Colors.white60),
+            ),
+          ),
+          Expanded(
+            flex: 3,
+            child: Text(
+              predicted,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.bold,
               ),
             ),
-
+          ),
           Expanded(
-            child: validHistory.isEmpty
-                ? const Center(
-                    child: Text('لا توجد توقعات محفوظة بعد.'),
-                  )
-                : ListView.builder(
-                    padding: const EdgeInsets.all(12),
-                    itemCount: validHistory.length,
-                    itemBuilder: (context, index) {
-                      final item =
-                          validHistory[validHistory.length - 1 - index]
-                              as Map;
-
-                      // قيمة التوقع المفقودة تظهر "-" ولا تُعرض كصفر.
-                      final predHomeVal =
-                          validNonNegative(item['predHome']);
-                      final predAwayVal =
-                          validNonNegative(item['predAway']);
-                      final predHome = predHomeVal == null
-                          ? '-'
-                          : predHomeVal.round().toString();
-                      final predAway = predAwayVal == null
-                          ? '-'
-                          : predAwayVal.round().toString();
-
-                      return Card(
-                        child: ListTile(
-                          title: Text(
-                            displayMatchString(item['match']?.toString() ??
-                                'مباراة غير محددة'),
-                            style: const TextStyle(
-                                fontWeight: FontWeight.bold),
-                          ),
-                          subtitle: Text(
-                            'التوقع: $predHome - $predAway'
-                            '  |  الفعلي: ${item['actual'] ?? 'غير متوفر'}',
-                          ),
-                          trailing: Icon(
-                            item['learned'] == true
-                                ? Icons.check_circle
-                                : Icons.hourglass_bottom,
-                            color: item['learned'] == true
-                                ? const Color(0xFF10B981)
-                                : Colors.amber,
-                          ),
-                        ),
-                      );
-                    },
-                  ),
+            flex: 3,
+            child: Text(
+              actual,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.bold,
+                color: kUiPurpleSoft,
+              ),
+            ),
+          ),
+          SizedBox(
+            width: 24,
+            child: Icon(icon, size: 18, color: color),
           ),
         ],
       ),
