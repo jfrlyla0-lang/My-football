@@ -120,28 +120,57 @@ export function history(schedule, teamId, target, details) {
   return { matches: out, skipped };
 }
 
-export function predict(homeHist, awayHist) {
+export function predict(homeHist, awayHist, { venueAware = false } = {}) {
   if (homeHist.length < CFG.minSample || awayHist.length < CFG.minSample) return null;
-  // toFixed(3) كما في worker.js
-  const avg = (h, k) => Number((h.reduce((s, m) => s + m[k], 0) / h.length).toFixed(3));
+
+  let h = homeHist;
+  let a = awayHist;
+
+  if (venueAware) {
+    h = homeHist.filter(m => m.venue === 'home');
+    a = awayHist.filter(m => m.venue === 'away');
+
+    if (h.length < 2 || a.length < 2) return null;
+  }
+
+  const avg = (matches, key) =>
+    Number((matches.reduce((s, m) => s + m[key], 0) / matches.length).toFixed(3));
+
   const clamp = v => Math.min(CFG.maxLambda, Math.max(0, v));
-  const lh = clamp((avg(homeHist, 'gf') + avg(awayHist, 'ga')) / 2);
-  const la = clamp((avg(awayHist, 'gf') + avg(homeHist, 'ga')) / 2);
-  const pmf = l => { const p = [Math.exp(-l)]; for (let k = 1; k <= CFG.maxGoals; k++) p.push(p[k - 1] * l / k); return p; };
-  const a = pmf(lh), b = pmf(la);
-  const p = [0, 0, 0]; // مضيف، تعادل، ضيف
+
+  const lh = clamp((avg(h, 'gf') + avg(a, 'ga')) / 2);
+  const la = clamp((avg(a, 'gf') + avg(h, 'ga')) / 2);
+
+  const pmf = l => {
+    const p = [Math.exp(-l)];
+    for (let k = 1; k <= CFG.maxGoals; k++) {
+      p.push(p[k - 1] * l / k);
+    }
+    return p;
+  };
+
+  const x = pmf(lh);
+  const y = pmf(la);
+  const p = [0, 0, 0];
   let over25 = 0, btts = 0, total = 0;
-  a.forEach((x, h) => b.forEach((y, g) => {
-    const q = x * y;
+
+  x.forEach((home, hg) => y.forEach((away, ag) => {
+    const q = home * away;
     total += q;
-    p[h > g ? 0 : h === g ? 1 : 2] += q;
-    if (h + g > 2) over25 += q;
-    if (h && g) btts += q;
+    p[hg > ag ? 0 : hg === ag ? 1 : 2] += q;
+    if (hg + ag > 2) over25 += q;
+    if (hg && ag) btts += q;
   }));
-  return { lambdaHome: lh, lambdaAway: la, p: p.map(v => v / total), over25: over25 / total, btts: btts / total };
+
+  return {
+    lambdaHome: lh,
+    lambdaAway: la,
+    p: p.map(v => v / total),
+    over25: over25 / total,
+    btts: btts / total
+  };
 }
 
-// ---------------- الجمع ----------------
 function store(out) {
   const raw = join(out, 'raw');
   mkdirSync(raw, { recursive: true });
