@@ -1008,6 +1008,89 @@ async function handleMatchStats(url) {
     meta: { source: 'ESPN', available, eventId: url.searchParams.get('fixture') }
   });
 }
+const ELO_RATINGS_URL =
+  'https://raw.githubusercontent.com/jfrlyla0-lang/My-football/main/data/elo-ratings.json';
+
+let eloSnapshotCache = null;
+let eloSnapshotFetchedAt = 0;
+
+async function handleElo(url) {
+  const homeId = url.searchParams.get('home');
+  const awayId = url.searchParams.get('away');
+
+  if (
+    !homeId || !awayId ||
+    !/^\d+$/.test(homeId) ||
+    !/^\d+$/.test(awayId) ||
+    homeId === awayId
+  ) {
+    return json({
+      error: { message: 'Valid home and away team IDs are required' }
+    }, 400);
+  }
+
+  const now = Date.now();
+
+  if (
+    !eloSnapshotCache ||
+    now - eloSnapshotFetchedAt > 5 * 60 * 1000
+  ) {
+    const data = await fetchJson(ELO_RATINGS_URL, {
+      timeoutMs: 10000,
+      retries: 1
+    });
+
+    if (
+      !data?.ratings ||
+      !data?.model ||
+      data.model.eloK !== 20 ||
+      data.model.homeAdvantage !== 100 ||
+      data.model.predictionCoefficient !== 0.44
+    ) {
+      throw new Error('Elo snapshot validation failed');
+    }
+
+    eloSnapshotCache = data;
+    eloSnapshotFetchedAt = now;
+  }
+
+  const snapshot = eloSnapshotCache;
+  const homeRating = snapshot.ratings[homeId];
+  const awayRating = snapshot.ratings[awayId];
+
+  const validRating = value =>
+    typeof value === 'number' && Number.isFinite(value);
+
+  if (!validRating(homeRating) || !validRating(awayRating)) {
+    return json({
+      response: null,
+      meta: {
+        source: 'ESPN Elo',
+        available: false,
+        homeId,
+        awayId,
+        reason: 'One or both team ratings are unavailable'
+      }
+    });
+  }
+
+  return json({
+    response: {
+      homeId,
+      awayId,
+      homeRating,
+      awayRating,
+      ratingDifference: homeRating - awayRating
+    },
+    meta: {
+      source: 'ESPN Elo',
+      available: true,
+      generatedAt: snapshot.generatedAt,
+      ratingEventsThrough: snapshot.model.ratingEventsThrough,
+      predictionCoefficient: snapshot.model.predictionCoefficient
+    }
+  });
+}
 
 async function handlePredictions(url) {
   const data = await handleSummary(url);
