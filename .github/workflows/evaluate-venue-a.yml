@@ -28,7 +28,7 @@ jobs:
           run-id: 52628312309
           github-token: ${{ secrets.GITHUB_TOKEN }}
           repository: ${{ github.repository }}
-          path: collect_kit/data
+          path: collect_kit
 
       - name: Verify dataset files
         working-directory: collect_kit
@@ -48,6 +48,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: venue-comparison-period-A
-          path: collect_kit/results_A.json
+          path: collect_kit/data/results_A.json
           if-no-files-found: error
           retention-days: 30
