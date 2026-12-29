@@ -425,12 +425,41 @@ function summarizeVenueComparison(rows) {
 
 function evaluate(out, approve, includeB) {
   const { data, fingerprint } = load(out);
-  if (approve !== fingerprint) throw new Error('راجع data_report.md أولاً، ثم مرّر --approve بالبصمة المكتوبة فيه.');
-  const res = score(data.rows);
-  const result = { engine: CFG.engine, fingerprint, A: summarize(res.filter(r => r.day < CFG.periodBStart)) };
-  // الفترة B محجوبة حتى تُطلب صراحة، لتبقى اختباراً مستقلاً
-  if (includeB) result.B = summarize(res.filter(r => r.day >= CFG.periodBStart));
-  writeFileSync(join(out, includeB ? 'results_AB.json' : 'results_A.json'), JSON.stringify(result, null, 1));
+
+  if (approve !== fingerprint) {
+    throw new Error('راجع data_report.md أولاً، ثم مرّر --approve بالبصمة المكتوبة فيه.');
+  }
+
+  // التقييم والاختيار على الفترة A فقط.
+  const aRows = data.rows.filter(
+    r => r.date.slice(0, 10) < CFG.periodBStart
+  );
+
+  const baselineResults = score(aRows);
+  const venueResults = scoreVenueComparison(aRows);
+
+  const result = {
+    engine: CFG.engine,
+    fingerprint,
+    A: {
+      baseline: summarize(baselineResults),
+      venueComparison: summarizeVenueComparison(venueResults)
+    }
+  };
+
+  // لا نكشف B في هذا الاختبار.
+  if (includeB) {
+    const bRows = data.rows.filter(
+      r => r.date.slice(0, 10) >= CFG.periodBStart
+    );
+    result.B = summarize(score(bRows));
+  }
+
+  writeFileSync(
+    join(out, 'results_A.json'),
+    JSON.stringify(result, null, 1)
+  );
+
   console.log(JSON.stringify(result, null, 1));
 }
 
