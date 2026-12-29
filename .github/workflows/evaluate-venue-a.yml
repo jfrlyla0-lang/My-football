@@ -48,6 +48,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: venue-comparison-period-A
-          path: collect_kit/data/results_A.json
+          path: collect_kit/results_A.json
           if-no-files-found: error
           retention-days: 30
