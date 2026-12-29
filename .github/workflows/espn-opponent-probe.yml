@@ -1,0 +1,31 @@
+name: ESPN Opponent History Probe
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'test/espn_opponent_history_probe.mjs'
+      - '.github/workflows/espn-opponent-probe.yml'
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Run opponent history probe
+        run: |
+          set -o pipefail
+          node test/espn_opponent_history_probe.mjs | tee espn-opponent-probe.json
+
+      - name: Upload report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: espn-opponent-history-report
+          path: espn-opponent-probe.json
+          if-no-files-found: warn
