@@ -77,26 +77,46 @@ export function score90(comp, status, events) {
   return { reason: 'unproven-90' };
 }
 
-// آخر N مباريات قابلة للإثبات قبل موعد الهدف. لا ترى أي شيء من موعده أو بعده.
+
 export function history(schedule, teamId, target, details) {
   const cutoff = Date.parse(target.date) - CFG.historyGapHours * 3600e3;
   const past = (schedule?.events ?? [])
     .filter(e => String(e.id) !== String(target.id) && Date.parse(e.date) <= cutoff)
     .sort((a, b) => Date.parse(b.date) - Date.parse(a.date));
+
   const out = [], skipped = [];
+
   for (const e of past) {
     if (out.length === CFG.lastN) break;
+
     const comp = e.competitions?.[0];
     const status = statusName(e, comp);
+
     if (!REGULAR.has(status) && !EXTENDED.has(status)) continue;
+
     const s = sides(comp);
     if (!s || ![s.homeId, s.awayId].includes(String(teamId))) continue;
+
     const d = EXTENDED.has(status) ? details(String(e.id)) : null;
     const r = d ? score90(d.comp, status, d.events) : score90(comp, status);
-    if (!r.score) { skipped.push({ id: e.id, reason: r.reason }); continue; }
+
+    if (!r.score) {
+      skipped.push({ id: e.id, reason: r.reason });
+      continue;
+    }
+
     const at = s.homeId === String(teamId) ? 0 : 1;
-    out.push({ id: String(e.id), date: e.date, league: e.league?.slug ?? '', gf: r.score[at], ga: r.score[1 - at] });
+
+    out.push({
+      id: String(e.id),
+      date: e.date,
+      league: e.league?.slug ?? '',
+      venue: at === 0 ? 'home' : 'away',
+      gf: r.score[at],
+      ga: r.score[1 - at]
+    });
   }
+
   return { matches: out, skipped };
 }
 
