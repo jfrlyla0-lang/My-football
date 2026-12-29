@@ -1411,23 +1411,64 @@ class _HomeScreenState extends State<HomeScreen> {
         );
         if (lam == null) return null;
         // السقف 6 كما في مسار التحليل العادي (_analyzeMatch).
-        final expH = lam.home.clamp(0.0, 6.0).toDouble();
-        final expA = lam.away.clamp(0.0, 6.0).toDouble();
-        final grid = computeGridProbs(expH, expA);
-if (grid == null) return null;
+        double finalHome = lam.home;
+        double finalAway = lam.away;
 
-final calibrated = calibrateGoalMarkets(
-  over15: grid.over15,
-  over25: grid.over25,
-  over35: grid.over35,
-  over45: grid.over45,
-  btts: grid.btts,
-);
-final calibrated1X2 = calibrate1X2(
-  home: grid.home,
-  draw: grid.draw,
-  away: grid.away,
-);        
+        // تطبيق Elo عند توفر تقييم الفريقين.
+        try {
+          final eloRes = await cfGet(
+            '/elo?home=$hId&away=$aId',
+            footballApiKey,
+          );
+
+          if (eloRes.statusCode == 200) {
+            final eloData = safeDecode(eloRes.body, {});
+            final response =
+                eloData is Map ? eloData['response'] : null;
+            final meta = eloData is Map ? eloData['meta'] : null;
+
+            if (response is Map &&
+                meta is Map &&
+                meta['available'] == true &&
+                response['homeRating'] is num &&
+                response['awayRating'] is num) {
+              final adjusted = EloAdjustment.apply(
+                homeLambda: finalHome,
+                awayLambda: finalAway,
+                homeRating:
+                    (response['homeRating'] as num).toDouble(),
+                awayRating:
+                    (response['awayRating'] as num).toDouble(),
+              );
+
+              if (adjusted != null) {
+                finalHome = adjusted[0];
+                finalAway = adjusted[1];
+              }
+            }
+          }
+        } catch (_) {
+          // نحتفظ بتوقع Poisson عند تعذر Elo.
+        }
+
+        final expH = finalHome.clamp(0.0, 6.0).toDouble();
+        final expA = finalAway.clamp(0.0, 6.0).toDouble();
+        final grid = computeGridProbs(expH, expA);
+        if (grid == null) return null;
+
+        final calibrated = calibrateGoalMarkets(
+          over15: grid.over15,
+          over25: grid.over25,
+          over35: grid.over35,
+          over45: grid.over45,
+          btts: grid.btts,
+        );
+
+        final calibrated1X2 = calibrate1X2(
+          home: grid.home,
+          draw: grid.draw,
+          away: grid.away,
+        );       
         final quality = item['dataQuality'] is Map ? item['dataQuality'] : {};
         final hSample = (quality['homeSampleSize'] as num?)?.toDouble() ?? 0;
         final aSample = (quality['awaySampleSize'] as num?)?.toDouble() ?? 0;
