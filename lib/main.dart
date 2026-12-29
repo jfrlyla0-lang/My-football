@@ -480,6 +480,40 @@ double? readAverageFrom(dynamic item, List<String> path) {
   return parsed != null && parsed.isFinite && parsed >= 0 ? parsed : null;
 }
 
+
+class EloAdjustment {
+  static const double coefficient = 0.44;
+  static const double homeAdvantage = 100.0;
+
+  static List<double>? apply({
+    required double homeLambda,
+    required double awayLambda,
+    required double homeRating,
+    required double awayRating,
+  }) {
+    if (!homeLambda.isFinite ||
+        !awayLambda.isFinite ||
+        !homeRating.isFinite ||
+        !awayRating.isFinite ||
+        homeLambda < 0 ||
+        awayLambda < 0) {
+      return null;
+    }
+
+    final difference =
+        homeRating + homeAdvantage - awayRating;
+
+    final factor = exp(coefficient * difference / 400.0);
+
+    if (!factor.isFinite || factor <= 0) return null;
+
+    return [
+      (homeLambda * factor).clamp(0.0, 6.0).toDouble(),
+      (awayLambda / factor).clamp(0.0, 6.0).toDouble(),
+    ];
+  }
+}
+
 // λ قبل المباراة بلا سقف: السطران نفسهما بالترتيب نفسه. السقف (إن وُجد) يُطبَّق عند موقع الاستدعاء.
 PreMatchLambda? preMatchLambda({
   required double? hGf,
