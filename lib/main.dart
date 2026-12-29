@@ -2759,42 +2759,59 @@ class _MatchAnalysisScreenState extends State<MatchAnalysisScreen> {
       double finalHome = lamAnalysis.home;
       double finalAway = lamAnalysis.away;
 
-      // تطبيق Elo عند توفر تقييم الفريقين فقط.
-      try {
-        final eloRes = await cfGet(
-          '/elo?home=$homeId&away=$awayId',
-          widget.footballApiKey,
-        );
+eloAvailable = false;
+eloStatus = 'غير متاح';
+eloHomeRating = null;
+eloAwayRating = null;
+eloBeforeHome = finalHome;
+eloBeforeAway = finalAway;
 
-        if (eloRes.statusCode == 200) {
-          final eloData = safeDecode(eloRes.body, {});
-          final response =
-              eloData is Map ? eloData['response'] : null;
-          final meta = eloData is Map ? eloData['meta'] : null;
+try {
+  final eloRes = await cfGet(
+    '/elo?home=$homeId&away=$awayId',
+    widget.footballApiKey,
+  );
 
-          if (response is Map &&
-              meta is Map &&
-              meta['available'] == true &&
-              response['homeRating'] is num &&
-              response['awayRating'] is num) {
-            final adjusted = EloAdjustment.apply(
-              homeLambda: finalHome,
-              awayLambda: finalAway,
-              homeRating:
-                  (response['homeRating'] as num).toDouble(),
-              awayRating:
-                  (response['awayRating'] as num).toDouble(),
-            );
+  if (eloRes.statusCode != 200) {
+    eloStatus = 'خطأ HTTP ${eloRes.statusCode}';
+  } else {
+    final eloData = safeDecode(eloRes.body, {});
+    final response =
+        eloData is Map ? eloData['response'] : null;
+    final meta = eloData is Map ? eloData['meta'] : null;
 
-            if (adjusted != null) {
-              finalHome = adjusted[0];
-              finalAway = adjusted[1];
-            }
-          }
-        }
-      } catch (_) {
-        // عند تعذر Elo نحتفظ بتوقع Poisson الأصلي.
+    if (response is Map &&
+        meta is Map &&
+        meta['available'] == true &&
+        response['homeRating'] is num &&
+        response['awayRating'] is num) {
+      eloHomeRating =
+          (response['homeRating'] as num).toDouble();
+      eloAwayRating =
+          (response['awayRating'] as num).toDouble();
+
+      final adjusted = EloAdjustment.apply(
+        homeLambda: finalHome,
+        awayLambda: finalAway,
+        homeRating: eloHomeRating!,
+        awayRating: eloAwayRating!,
+      );
+
+      if (adjusted != null) {
+        finalHome = adjusted[0];
+        finalAway = adjusted[1];
+        eloAvailable = true;
+        eloStatus = 'تم تطبيق Elo';
+      } else {
+        eloStatus = 'تعذر حساب التعديل';
       }
+    } else {
+      eloStatus = 'التقييم غير متاح للفريقين';
+    }
+  }
+} catch (e) {
+  eloStatus = 'فشل الاتصال: $e';
+}
 
       expHomeGoals =
           finalHome.clamp(0.0, 6.0).toDouble();
