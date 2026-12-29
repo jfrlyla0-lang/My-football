@@ -362,7 +362,7 @@ const Set<String> kSettleableStatuses = {'FT'};
 const bool kSettlementEnabled = true;
 
 // إصدار المحرك المستخدم في التوقعات الجديدة. التوقعات القديمة تبقى بدون هذا الحقل.
-const String kEngineVersion = 'poisson-v2';
+const String kEngineVersion = 'poisson-v2+elo';
 
 // الحد الأدنى الموحّد: أربع مباريات مكتملة على الأقل لكل فريق (قرار المنتج).
 // يُستخدم في مسار التحليل العادي وفي الورقة الذهبية معاً.
