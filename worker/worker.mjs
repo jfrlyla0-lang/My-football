@@ -1422,6 +1422,10 @@ export default {
         return await handleResult(url);
       }
 
+      if (url.pathname === '/elo') {
+        return await handleElo(url);
+      }
+      
       if (url.pathname === '/predictions') {
         return await handlePredictions(url);
       }
@@ -1438,6 +1442,7 @@ export default {
           '/fixtures',
           '/injuries?fixture=ID',
           '/match-stats?fixture=ID',
+          '/elo?home=HOME_ID&away=AWAY_ID',
           '/predictions?fixture=ID',
           '/result?fixture=ID',
           '/ai'
