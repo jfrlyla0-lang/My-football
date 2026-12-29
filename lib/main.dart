@@ -2431,6 +2431,13 @@ class _MatchAnalysisScreenState extends State<MatchAnalysisScreen> {
   int homeGoalSample = 0;
   int awayGoalSample = 0;
 
+  bool eloAvailable = false;
+  String eloStatus = 'لم يتم الفحص';
+  double? eloHomeRating;
+  double? eloAwayRating;
+  double? eloBeforeHome;
+  double? eloBeforeAway;
+  
   double expHomeGoals = 0;
   double expAwayGoals = 0;
 
