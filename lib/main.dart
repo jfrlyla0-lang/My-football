@@ -3551,6 +3551,26 @@ try {
           const SizedBox(height: 6),
           _bullet('المباريات والإحصائيات: ESPN عبر الخادم الوسيط'),
           _bullet('معدلات الأهداف: آخر خمس مباريات لكل فريق'),
+          const Divider(height: 16),
+_infoRow('حالة ESPN Elo', eloStatus),
+_infoRow(
+  'تقييم الفريقين',
+  eloHomeRating != null && eloAwayRating != null
+      ? '${eloHomeRating!.toStringAsFixed(2)} / ${eloAwayRating!.toStringAsFixed(2)}'
+      : 'غير متاح',
+),
+_infoRow(
+  'الأهداف قبل Elo',
+  eloBeforeHome != null && eloBeforeAway != null
+      ? '${eloBeforeHome!.toStringAsFixed(2)} / ${eloBeforeAway!.toStringAsFixed(2)}'
+      : 'غير متاح',
+),
+_infoRow(
+  'الأهداف بعد Elo',
+  eloAvailable
+      ? '${expHomeGoals.toStringAsFixed(2)} / ${expAwayGoals.toStringAsFixed(2)}'
+      : 'لم يُطبّق',
+),
           _bullet('احتمالات السوق: تُعرض فقط عند توفرها في بيانات الخادم'),
         ],
       ),
