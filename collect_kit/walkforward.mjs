@@ -352,6 +352,77 @@ export function summarize(res) {
   return { n: res.length, model: pick('model'), baseline: pick('baseline'), logLossDiffCI95: [boot[100], boot[3899]] };
 }
 
+function scoreVenueComparison(rows) {
+  const ordered = [...rows].sort(
+    (a, b) => Date.parse(a.date) - Date.parse(b.date)
+  );
+
+  const results = [];
+
+  for (const r of ordered) {
+    const actual = r.actual[0] > r.actual[1]
+      ? 0
+      : r.actual[0] === r.actual[1] ? 1 : 2;
+
+    const baseline = predict(r.home, r.away);
+    const separated = predict(r.home, r.away, { venueAware: true });
+
+    // إذا لم تتوفر مباراتان أرض ومباراتان خارج، نستخدم baseline.
+    const eligible = separated !== null;
+    const venue = eligible ? separated : baseline;
+
+    const metrics = p => ({
+      logLoss: -Math.log(Math.max(p[actual], 1e-15)),
+      brier: p.reduce(
+        (sum, value, i) => sum + (value - (i === actual ? 1 : 0)) ** 2,
+        0
+      ),
+      accuracy: Number(p.indexOf(Math.max(...p)) === actual)
+    });
+
+    results.push({
+      day: r.date.slice(0, 10),
+      baseline: metrics(baseline.p),
+      venue: metrics(venue.p),
+      eligible
+    });
+  }
+
+  return results;
+}
+
+function summarizeVenueComparison(rows) {
+  if (!rows.length) return { n: 0 };
+
+  const mean = (model, key) =>
+    rows.reduce((sum, r) => sum + r[model][key], 0) / rows.length;
+
+  const baseline = {
+    logLoss: mean('baseline', 'logLoss'),
+    brier: mean('baseline', 'brier'),
+    accuracy: mean('baseline', 'accuracy')
+  };
+
+  const venue = {
+    logLoss: mean('venue', 'logLoss'),
+    brier: mean('venue', 'brier'),
+    accuracy: mean('venue', 'accuracy')
+  };
+
+  return {
+    n: rows.length,
+    eligible: rows.filter(r => r.eligible).length,
+    fallback: rows.filter(r => !r.eligible).length,
+    baseline,
+    venue,
+    differenceVenueMinusBaseline: {
+      logLoss: venue.logLoss - baseline.logLoss,
+      brier: venue.brier - baseline.brier,
+      accuracy: venue.accuracy - baseline.accuracy
+    }
+  };
+}
+
 function evaluate(out, approve, includeB) {
   const { data, fingerprint } = load(out);
   if (approve !== fingerprint) throw new Error('راجع data_report.md أولاً، ثم مرّر --approve بالبصمة المكتوبة فيه.');
