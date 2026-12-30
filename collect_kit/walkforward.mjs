@@ -13,7 +13,7 @@ const BASE = 'https://site.api.espn.com/apis/site/v2/sports/soccer';
 // نفس قائمة LEAGUES في worker.js
 export const LEAGUES = ['uefa.champions', 'uefa.europa', 'afc.champions', 'eng.1', 'eng.2', 'esp.1', 'ita.1',
   'ger.1', 'fra.1', 'por.1', 'ned.1', 'tur.1', 'ksa.1', 'sco.1', 'bel.1', 'caf.nations'];
-export const CFG = { engine: 'poisson-v2', lastN: 5, minSample: 3, maxLambda: 6, maxGoals: 12,
+export const CFG = { engine: 'poisson-v2', lastN: 10, minSample: 3, maxLambda: 6, maxGoals: 12,
   periodBStart: '2026-10-17', historyGapHours: 3 };
 const REGULAR = new Set(['STATUS_FULL_TIME', 'STATUS_FINAL']);
 const EXTENDED = new Set(['STATUS_FINAL_AET', 'STATUS_FINAL_PEN']);
