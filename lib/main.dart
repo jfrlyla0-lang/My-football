@@ -366,7 +366,7 @@ const String kEngineVersion = 'poisson-v2+elo';
 
 // الحد الأدنى الموحّد: أربع مباريات مكتملة على الأقل لكل فريق (قرار المنتج).
 // يُستخدم في مسار التحليل العادي وفي الورقة الذهبية معاً.
-const int kMinGoalSample = 4;
+const int kMinGoalSample = 10;
 
 // التعلم الذاتي للأوزان مغلق: تُسوَّى النتائج وتُحفظ، دون تغيير أي وزن.
 final bool kSelfLearningEnabled = false;
@@ -1472,7 +1472,7 @@ class _HomeScreenState extends State<HomeScreen> {
         final quality = item['dataQuality'] is Map ? item['dataQuality'] : {};
         final hSample = (quality['homeSampleSize'] as num?)?.toDouble() ?? 0;
         final aSample = (quality['awaySampleSize'] as num?)?.toDouble() ?? 0;
-        final sampleQuality = (min(hSample, aSample) / 5).clamp(0.0, 1.0).toDouble();
+        final sampleQuality = (min(hSample, aSample) / 10).clamp(0.0, 1.0).toDouble();
 
         final markets = <Map<String, dynamic>>[
           {'type':'الفوز 1X2','pick':'فوز $homeName','p':calibrated1X2.home,'penalty':4.0},
