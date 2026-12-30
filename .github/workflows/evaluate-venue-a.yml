@@ -43,8 +43,7 @@ jobs:
         run: |
           node walkforward.mjs evaluate \
             --out data \
-            --approve 848517a6786478acec94191f946f8728c101eab54d2fe104a388ffb4473da233
-
+            --approve 848517a6786478acec94191f946f8728c101eab54d2fe10471ddb5837d534361
       - name: Upload A comparison report
         uses: actions/upload-artifact@v4
         with:
