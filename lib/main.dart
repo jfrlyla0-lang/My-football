@@ -3461,6 +3461,7 @@ try {
                 Text(
                   '${expHomeGoals.toStringAsFixed(2)} - '
                   '${expAwayGoals.toStringAsFixed(2)}',
+                  textDirection: TextDirection.ltr,
                   style: const TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.bold,
