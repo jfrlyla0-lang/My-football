@@ -364,7 +364,7 @@ const bool kSettlementEnabled = true;
 // إصدار المحرك المستخدم في التوقعات الجديدة. التوقعات القديمة تبقى بدون هذا الحقل.
 const String kEngineVersion = 'poisson-v2+elo';
 
-// الحد الأدنى الموحّد: أربع مباريات مكتملة على الأقل لكل فريق (قرار المنتج).
+// الحد الأدنى الموحّد: 10 مباريات مكتملة على الأقل لكل فريق (قرار المنتج).
 // يُستخدم في مسار التحليل العادي وفي الورقة الذهبية معاً.
 const int kMinGoalSample = 10;
 
@@ -1493,7 +1493,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
         // لا نختار سوقاً ضعيفاً. التقييم يوازن الاحتمال ومخاطر السوق وجودة العينة.
         final eligible = markets.where((market) => (market['p'] as double) >= 55).toList();
-        // شرط العينة الموحّد: أربع مباريات مكتملة على الأقل لكل فريق.
+        // شرط العينة الموحّد: 10 مباريات مكتملة على الأقل لكل فريق.
         if (eligible.isEmpty || min(hSample, aSample) < kMinGoalSample) return null;
         for (final market in eligible) {
           final probability = market['p'] as double;
