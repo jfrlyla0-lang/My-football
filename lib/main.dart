@@ -1393,10 +1393,10 @@ class _HomeScreenState extends State<HomeScreen> {
 
         double? readAverage(List<String> path) => readAverageFrom(item, path);
 
-        final hGf = readAverage(['teams','home','last_5','goals','for','average']);
-        final hGa = readAverage(['teams','home','last_5','goals','against','average']);
-        final aGf = readAverage(['teams','away','last_5','goals','for','average']);
-        final aGa = readAverage(['teams','away','last_5','goals','against','average']);
+        final hGf = readAverage(['teams','home','last_10','goals','for','average']);
+        final hGa = readAverage(['teams','home','last_10','goals','against','average']);
+        final aGf = readAverage(['teams','away','last_10','goals','for','average']);
+        final aGa = readAverage(['teams','away','last_10','goals','against','average']);
         if ([hGf, hGa, aGf, aGa].any((v) => v == null)) return null;
 
         final lam = preMatchLambda(
@@ -2587,28 +2587,28 @@ class _MatchAnalysisScreenState extends State<MatchAnalysisScreen> {
           final item = pList[0];
 
           hGf = double.tryParse(
-            item['teams']?['home']?['last_5']?['goals']?['for']
+            item['teams']?['home']?['last_10']?['goals']?['for']
                         ?['average']
                     ?.toString() ??
                 '',
           );
 
           hGa = double.tryParse(
-            item['teams']?['home']?['last_5']?['goals']?['against']
+            item['teams']?['home']?['last_10']?['goals']?['against']
                         ?['average']
                     ?.toString() ??
                 '',
           );
 
           aGf = double.tryParse(
-            item['teams']?['away']?['last_5']?['goals']?['for']
+            item['teams']?['away']?['last_10']?['goals']?['for']
                         ?['average']
                     ?.toString() ??
                 '',
           );
 
           aGa = double.tryParse(
-            item['teams']?['away']?['last_5']?['goals']?['against']
+            item['teams']?['away']?['last_10']?['goals']?['against']
                         ?['average']
                     ?.toString() ??
                 '',
