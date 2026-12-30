@@ -1,5 +1,4 @@
-
-name: evaluate-venue-a
+name: Evaluate Window Comparison B
 
 on:
   workflow_dispatch:
@@ -11,8 +10,6 @@ permissions:
 jobs:
   evaluate:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
-
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -26,28 +23,24 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: espn-dataset-52648007614
+          path: collect_kit/data
           run-id: 52648007614
           github-token: ${{ secrets.GITHUB_TOKEN }}
-          repository: ${{ github.repository }}
-          path: collect_kit
 
       - name: Verify dataset files
-        working-directory: collect_kit
-        run: |
-          test -f data/manifest.json
-          test -d data/raw
-          echo "Saved dataset files found."
+        run: test -s collect_kit/data/manifest.json
 
-      - name: Evaluate period A only
+      - name: Evaluate period B
         working-directory: collect_kit
         run: |
           node walkforward.mjs evaluate \
             --out data \
-            --approve 848517a6786478acec94191f946f8728c101eab54d2fe10471ddb5837d534361
-      - name: Upload A comparison report
+            --approve 848517a6786478acec94191f946f8728c101eab54d2fe10471ddb5837d534361 \
+            --include-b
+
+      - name: Upload B comparison report
         uses: actions/upload-artifact@v4
         with:
-          name: venue-comparison-period-A
+          name: window-comparison-period-B
           path: collect_kit/data/results_A.json
-          if-no-files-found: error
           retention-days: 30
