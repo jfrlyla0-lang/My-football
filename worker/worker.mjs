@@ -1277,7 +1277,7 @@ async function handlePredictions(url) {
       awaySchedule: awayStats?.diagnostics || null,
 
       note:
-        'Averages use the last completed matches before kickoff (up to 10). FT uses the final score; AET/PEN use the 90-minute score only and are excluded when it cannot be proven. Averages are null when fewer than 4 verified matches exist for a team.'
+        'Averages use the last completed matches before kickoff (up to 10). FT uses the final score; AET/PEN use the 90-minute score only and are excluded when it cannot be proven. Averages are null when fewer than 10 verified matches exist for a team.'
     }
   };
 
