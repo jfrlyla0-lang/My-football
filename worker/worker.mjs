@@ -1237,7 +1237,7 @@ async function handlePredictions(url) {
 
     teams: {
       home: {
-        last_5: {
+        last_10: {
           goals: {
             for: { average: homeStats?.available ? homeStats.goalsForAverage : null },
             against: { average: homeStats?.available ? homeStats.goalsAgainstAverage : null }
@@ -1246,7 +1246,7 @@ async function handlePredictions(url) {
       },
 
       away: {
-        last_5: {
+        last_10: {
           goals: {
             for: { average: awayStats?.available ? awayStats.goalsForAverage : null },
             against: { average: awayStats?.available ? awayStats.goalsAgainstAverage : null }
