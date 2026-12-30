@@ -309,28 +309,32 @@ function audit(out) {
   console.log(report);
 }
 
-// ---------------- التقييم ----------------
-export function score(rows) {
+export function score(rows, lastN = CFG.lastN) {
   const seen = [0, 0, 0];
   const res = [], ordered = [...rows].sort((a, b) => Date.parse(a.date) - Date.parse(b.date));
   let queue = [];
+
   for (const r of ordered) {
-    // خط الأساس: تكرار النتائج من أيام سابقة فقط
     const today = r.date.slice(0, 10);
     for (const q of queue.filter(q => q.day < today)) seen[q.y]++;
     queue = queue.filter(q => q.day >= today);
+
     const y = r.actual[0] > r.actual[1] ? 0 : r.actual[0] === r.actual[1] ? 1 : 2;
     const n = seen[0] + seen[1] + seen[2];
     const base = seen.map(c => (c + 1) / (n + 3));
-    const m = predict(r.home, r.away);
+
+    const m = predict(r.home.slice(0, lastN), r.away.slice(0, lastN));
     queue.push({ day: today, y });
+
     const metrics = p => ({
       logLoss: -Math.log(Math.max(p[y], 1e-15)),
       brier: p.reduce((s, v, i) => s + (v - (i === y)) ** 2, 0),
-      hit: Number(p.indexOf(Math.max(...p)) === y) // التعادل: المضيف ثم التعادل كما في التطبيق
+      hit: Number(p.indexOf(Math.max(...p)) === y)
     });
+
     res.push({ day: today, model: metrics(m.p), baseline: metrics(base) });
   }
+
   return res;
 }
 
