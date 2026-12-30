@@ -451,7 +451,7 @@ for (const n of [5, 8, 10]) {
     fingerprint,
     A: {
       baseline: summarize(baselineResults),
-      windowComparison
+      windowComparison,
       venueComparison: summarizeVenueComparison(venueResults)
     }
   };
