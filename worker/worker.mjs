@@ -539,7 +539,7 @@ async function collectTeamMatches(schedule, teamId, options = {}) {
   let summaryCalls = 0;
 
   for (const event of events) {
-    if (matches.length >= 5) break;
+    if (matches.length >= 10) break;
     if (isCurrentOrLaterEvent(event, options)) continue;
 
     const competition = eventCompetition(event);
