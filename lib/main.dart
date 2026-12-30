@@ -1504,7 +1504,7 @@ class _HomeScreenState extends State<HomeScreen> {
         eligible.sort((a, b) => (b['score'] as double).compareTo(a['score'] as double));
         final selected = eligible.first;
         final confidence = selected['p'] as double;
-        final reason = 'احتمال ${confidence.toStringAsFixed(1)}%، مع مراعاة مخاطر السوق واكتمال عينة آخر خمس مباريات.';
+        final reason = 'احتمال ${confidence.toStringAsFixed(1)}%، مع مراعاة مخاطر السوق واكتمال عينة آخر 10 مباريات.';
 
         return {
           'match': '$homeName 🆚 $awayName',
@@ -2718,7 +2718,7 @@ class _MatchAnalysisScreenState extends State<MatchAnalysisScreen> {
         analysisDataAvailable = false;
         loadingDetails = false;
         trapAlert =
-            'لا تتوفر بيانات أهداف كافية من آخر خمس مباريات لكل فريق. '
+            'لا تتوفر بيانات أهداف كافية من آخر 10 مباريات لكل فريق. '
             'لن نعرض توقعات رقمية غير موثوقة.';
       });
 
@@ -2846,7 +2846,7 @@ try {
       curA = 0;
 
       liveInsight =
-          'التوقع مبني على معدلات الأهداف المتاحة من آخر خمس مباريات.';
+          'التوقع مبني على معدلات الأهداف المتاحة من آخر 10 مباريات.';
     }
 
     final grid = computeGridProbs(
@@ -3550,7 +3550,7 @@ try {
           ),
           const SizedBox(height: 6),
           _bullet('المباريات والإحصائيات: ESPN عبر الخادم الوسيط'),
-          _bullet('معدلات الأهداف: آخر خمس مباريات لكل فريق'),
+          _bullet('معدلات الأهداف: آخر 10 مباريات لكل فريق'),
           const Divider(height: 16),
 _infoRow('حالة ESPN Elo', eloStatus),
 _infoRow(
