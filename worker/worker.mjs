@@ -634,7 +634,7 @@ async function collectTeamMatches(schedule, teamId, options = {}) {
   };
 }
 
-async function getLastFiveGoalStats(teamId, options = {}) {
+async function getLastTenGoalStats(teamId, options = {}) {
   if (!teamId) {
     return {
       available: false,
@@ -1134,14 +1134,14 @@ async function handlePredictions(url) {
   };
 
   const [homeStats, awayStats] = await Promise.all([
-    getLastFiveGoalStats(home.team?.id, leakGuard).catch(error => ({
+    getLastTenGoalStats(home.team?.id, leakGuard).catch(error => ({
       available: false,
       sampleSize: 0,
       matches: [],
       diagnostics: { error: String(error?.message || error) }
     })),
 
-    getLastFiveGoalStats(away.team?.id, leakGuard).catch(error => ({
+    getLastTenGoalStats(away.team?.id, leakGuard).catch(error => ({
       available: false,
       sampleSize: 0,
       matches: [],
