@@ -34,7 +34,7 @@ const before = history({ events: past }, '1', target, () => null);
 const after = history({ events: [...past, ev('t', target.date, 9, 9), ev('later', '2026-09-12T18:00Z', 9, 9),
   ev('same-time', target.date, 9, 9)] }, '1', target, () => null);
 assert.deepEqual(after, before);
-assert.equal(before.matches.length, 5);
+assert.equal(before.matches.length, 6);
 assert.equal(before.matches[0].id, 'p6');
 assert.equal(predict(before.matches.slice(0, 2), before.matches), null);
 const p = predict(before.matches, before.matches);
