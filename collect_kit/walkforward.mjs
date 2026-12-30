@@ -440,6 +440,10 @@ function evaluate(out, approve, includeB) {
   );
 
   const baselineResults = score(aRows);
+  const windowComparison = {};
+for (const n of [5, 8, 10]) {
+  windowComparison[`last${n}`] = summarize(score(aRows, n));
+}
   const venueResults = scoreVenueComparison(aRows);
 
   const result = {
