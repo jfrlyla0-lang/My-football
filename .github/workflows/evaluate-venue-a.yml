@@ -23,7 +23,7 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: espn-dataset-52648007614
-          path: collect_kit/data
+          path: collect_kit
           run-id: 52648007614
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
@@ -42,5 +42,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: window-comparison-period-B
-          path: collect_kit/results_A.json
+          path: collect_kit/data/results_A.json
           retention-days: 30
